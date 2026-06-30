@@ -187,9 +187,7 @@ export class UsersService {
     );
     const orderBy = toAdminUserOrderBy(sortKey);
 
-    const where: Prisma.UserWhereInput = query.userId
-      ? { userId: query.userId }
-      : {};
+    const where: Prisma.UserWhereInput = {};
 
     const [users, totalElements] = await Promise.all([
       this.prisma.user.findMany({

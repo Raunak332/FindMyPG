@@ -20,6 +20,11 @@ export const pgListThumbnailMissingTotal = new Counter({
   help: 'List/search items with missing thumbnail from media batch',
 });
 
+export const pgDetailMediaMissingTotal = new Counter({
+  name: 'pg_detail_media_missing_total',
+  help: 'Detail images omitted because mediaId was missing from batch response',
+});
+
 export const redisCacheBypassTotal = new Counter({
   name: 'redis_cache_bypass_total',
   help: 'Redis cache bypass events',

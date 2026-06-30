@@ -1,0 +1,485 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "FindMyPG API", "version": "1.0.0" },
+  "paths": {
+    "/v1/auth/otp/send": {
+      "post": {
+        "operationId": "sendOtp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["phoneNumber", "intent", "captchaToken"],
+                "properties": {
+                  "phoneNumber": { "type": "string" },
+                  "intent": { "type": "string", "enum": ["SIGNUP", "LOGIN"] },
+                  "captchaToken": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": { "type": "string" },
+                    "expiresInSeconds": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/otp/verify": {
+      "post": {
+        "operationId": "verifyOtp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["phoneNumber", "otp", "intent"],
+                "properties": {
+                  "phoneNumber": { "type": "string" },
+                  "otp": { "type": "string" },
+                  "intent": { "type": "string", "enum": ["SIGNUP", "LOGIN"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuthTokensResponse" }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SignupVerifyResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/refresh": {
+      "post": {
+        "operationId": "refreshToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["refreshToken"],
+                "properties": { "refreshToken": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuthTokensResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["phoneNumber"],
+                "properties": { "phoneNumber": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": { "204": { "description": "No Content" } }
+      }
+    },
+    "/v1/auth/sessions": {
+      "get": {
+        "operationId": "listSessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sessions": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/SessionResponse" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/sessions/{sessionId}": {
+      "delete": {
+        "operationId": "revokeSession",
+        "parameters": [
+          { "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "204": { "description": "No Content" } }
+      }
+    },
+    "/v1/users": {
+      "post": {
+        "operationId": "createUser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateUserRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/users/me": {
+      "get": {
+        "operationId": "getMe",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/users/{userId}": {
+      "get": {
+        "operationId": "getUser",
+        "parameters": [
+          { "name": "userId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserResponse" }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateUser",
+        "parameters": [
+          { "name": "userId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateUserRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media/upload": {
+      "post": {
+        "operationId": "uploadMedia",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/MediaUploadResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cities": {
+      "get": {
+        "operationId": "listCities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CityListResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/amenities": {
+      "get": {
+        "operationId": "listAmenities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AmenityListResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pgs": {
+      "get": {
+        "operationId": "listPgs",
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "size", "in": "query", "schema": { "type": "integer" } },
+          { "name": "sort", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PgListResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pgs/search": {
+      "get": {
+        "operationId": "searchPgs",
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "size", "in": "query", "schema": { "type": "integer" } },
+          { "name": "sort", "in": "query", "schema": { "type": "string" } },
+          { "name": "cityId", "in": "query", "schema": { "type": "integer" } },
+          { "name": "roomType", "in": "query", "schema": { "type": "string" } },
+          { "name": "minRent", "in": "query", "schema": { "type": "integer" } },
+          { "name": "maxRent", "in": "query", "schema": { "type": "integer" } },
+          { "name": "amenityIds", "in": "query", "schema": { "type": "array", "items": { "type": "integer" } } },
+          { "name": "availability", "in": "query", "schema": { "type": "string", "enum": ["AVAILABLE", "FULL"] } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PgListResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pgs/{pgId}": {
+      "get": {
+        "operationId": "getPg",
+        "parameters": [
+          { "name": "pgId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PgDetailResponse" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AuthTokensResponse": {
+        "type": "object",
+        "properties": {
+          "accessToken": { "type": "string" },
+          "refreshToken": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "expiresIn": { "type": "integer" }
+        }
+      },
+      "SignupVerifyResponse": {
+        "allOf": [
+          { "$ref": "#/components/schemas/AuthTokensResponse" },
+          {
+            "type": "object",
+            "properties": { "profileComplete": { "type": "boolean" } }
+          }
+        ]
+      },
+      "SessionResponse": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string" },
+          "deviceLabel": { "type": "string", "nullable": true },
+          "createdAt": { "type": "string" },
+          "lastActiveAt": { "type": "string" },
+          "current": { "type": "boolean" }
+        }
+      },
+      "CreateUserRequest": {
+        "type": "object",
+        "required": ["fullName", "age"],
+        "properties": {
+          "fullName": { "type": "string" },
+          "age": { "type": "integer" },
+          "profilePhotoMediaId": { "type": "string", "nullable": true }
+        }
+      },
+      "UpdateUserRequest": {
+        "type": "object",
+        "properties": {
+          "fullName": { "type": "string" },
+          "age": { "type": "integer" },
+          "profilePhotoMediaId": { "type": "string", "nullable": true }
+        }
+      },
+      "UserResponse": {
+        "type": "object",
+        "properties": {
+          "userId": { "type": "string" },
+          "fullName": { "type": "string" },
+          "age": { "type": "integer" },
+          "profilePhotoMediaId": { "type": "string", "nullable": true },
+          "profilePhotoUrl": { "type": "string", "nullable": true },
+          "createdAt": { "type": "string" },
+          "updatedAt": { "type": "string" }
+        }
+      },
+      "MediaUploadResponse": {
+        "type": "object",
+        "properties": {
+          "mediaId": { "type": "string" },
+          "mediaType": { "type": "string" },
+          "url": { "type": "string" }
+        }
+      },
+      "CityResponse": {
+        "type": "object",
+        "properties": {
+          "cityId": { "type": "integer" },
+          "name": { "type": "string" },
+          "slug": { "type": "string" }
+        }
+      },
+      "CityListResponse": {
+        "type": "object",
+        "properties": {
+          "content": { "type": "array", "items": { "$ref": "#/components/schemas/CityResponse" } }
+        }
+      },
+      "AmenityResponse": {
+        "type": "object",
+        "properties": {
+          "amenityId": { "type": "integer" },
+          "name": { "type": "string" },
+          "slug": { "type": "string" }
+        }
+      },
+      "AmenityListResponse": {
+        "type": "object",
+        "properties": {
+          "content": { "type": "array", "items": { "$ref": "#/components/schemas/AmenityResponse" } }
+        }
+      },
+      "PgListItem": {
+        "type": "object",
+        "properties": {
+          "pgId": { "type": "string" },
+          "pgName": { "type": "string" },
+          "cityId": { "type": "integer" },
+          "cityName": { "type": "string" },
+          "address": { "type": "string" },
+          "thumbnailUrl": { "type": "string", "nullable": true },
+          "startingRent": { "type": "integer" },
+          "amenities": { "type": "array", "items": { "type": "string" } },
+          "hasAvailability": { "type": "boolean" }
+        }
+      },
+      "PgListResponse": {
+        "type": "object",
+        "properties": {
+          "content": { "type": "array", "items": { "$ref": "#/components/schemas/PgListItem" } },
+          "page": { "type": "integer" },
+          "size": { "type": "integer" },
+          "totalElements": { "type": "integer" },
+          "totalPages": { "type": "integer" }
+        }
+      },
+      "PgRoomResponse": {
+        "type": "object",
+        "properties": {
+          "roomType": { "type": "string", "enum": ["SINGLE", "DOUBLE", "TRIPLE"] },
+          "totalRooms": { "type": "integer" },
+          "availableRooms": { "type": "integer" },
+          "monthlyRent": { "type": "integer" }
+        }
+      },
+      "PgImageResponse": {
+        "type": "object",
+        "properties": {
+          "mediaId": { "type": "string" },
+          "url": { "type": "string" },
+          "sortOrder": { "type": "integer" }
+        }
+      },
+      "PgDetailResponse": {
+        "type": "object",
+        "properties": {
+          "pgId": { "type": "string" },
+          "pgName": { "type": "string" },
+          "address": { "type": "string" },
+          "cityId": { "type": "integer" },
+          "cityName": { "type": "string" },
+          "pgDescription": { "type": "string", "nullable": true },
+          "contactName": { "type": "string" },
+          "contactPhone": { "type": "string" },
+          "latitude": { "type": "number", "nullable": true },
+          "longitude": { "type": "number", "nullable": true },
+          "startingRent": { "type": "integer" },
+          "hasAvailability": { "type": "boolean" },
+          "amenities": { "type": "array", "items": { "type": "string" } },
+          "images": { "type": "array", "items": { "$ref": "#/components/schemas/PgImageResponse" } },
+          "rooms": { "type": "array", "items": { "$ref": "#/components/schemas/PgRoomResponse" } }
+        }
+      }
+    }
+  }
+}

@@ -81,6 +81,44 @@ export function checkRouteAuthorization(
   }
 }
 
+/** Routes allowed before `POST /v1/users` completes (profile setup). */
+export function isExemptFromProfileGate(
+  method: string,
+  path: string,
+  userId: string,
+): boolean {
+  if (method === 'POST' && path === '/v1/users') {
+    return true;
+  }
+  if (path === '/v1/users/me') {
+    return true;
+  }
+  if (path.startsWith('/v1/media')) {
+    return true;
+  }
+  const ownProfileGet = path.match(/^\/v1\/users\/([0-9a-f-]{36})$/i);
+  if (
+    ownProfileGet &&
+    method === 'GET' &&
+    ownProfileGet[1]?.toLowerCase() === userId.toLowerCase()
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** True when Auth must verify User Service profile exists before proxying. */
+export function requiresCompleteProfile(
+  method: string,
+  path: string,
+  userId: string,
+): boolean {
+  if (!resolveProxyTarget(path)) {
+    return false;
+  }
+  return !isExemptFromProfileGate(method, path, userId);
+}
+
 export interface AdminAuditMapping {
   action: string;
   entityType: string;

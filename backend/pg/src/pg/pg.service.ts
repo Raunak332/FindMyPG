@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -12,6 +13,7 @@ import {
   MAX_PG_IMAGES,
 } from '../common/constants';
 import { ErrorCode } from '../common/error-codes';
+import { pgDetailMediaMissingTotal } from '../common/metrics.interceptor';
 import { normalizeContactPhone } from '../common/phone.util';
 import { MediaClient } from '../media/media.client';
 import { PrismaService } from '../prisma/prisma.module';
@@ -23,6 +25,8 @@ import { PgIdempotencyService } from './pg-idempotency.service';
 
 @Injectable()
 export class PgService {
+  private readonly logger = new Logger(PgService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly mediaClient: MediaClient,
@@ -348,19 +352,22 @@ export class PgService {
         : [];
     const mediaMap = new Map(batch.map((item) => [item.mediaId, item.url]));
 
-    const images = pg.media.map((row) => {
+    const images = pg.media.flatMap((row) => {
       const url = mediaMap.get(row.mediaId);
       if (!url) {
-        throw new ServiceUnavailableException({
-          code: ErrorCode.SERVICE_UNAVAILABLE,
-          message: `Media ${row.mediaId} missing from batch response`,
-        });
+        this.logger.warn(
+          `Detail image ${row.mediaId} missing from batch for PG ${pgId}`,
+        );
+        pgDetailMediaMissingTotal.inc();
+        return [];
       }
-      return {
-        mediaId: row.mediaId,
-        url,
-        sortOrder: row.sortOrder,
-      };
+      return [
+        {
+          mediaId: row.mediaId,
+          url,
+          sortOrder: row.sortOrder,
+        },
+      ];
     });
 
     return {

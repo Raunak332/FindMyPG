@@ -5,7 +5,7 @@
 | **Service** | pg |
 | **Port** | 8084 |
 | **Parent TRD** | ../FindMyPG - Technical Requirements Document (V1).md |
-| **Parent version** | 1.30 |
+| **Parent version** | 1.33 |
 | **Last updated** | 2026-06-30 |
 
 > Sub-document scoped to this service only. Cross-cutting rules (identity headers,
@@ -52,7 +52,7 @@ Enums: `room_type` (SINGLE, DOUBLE, TRIPLE); `pg_idempotency_status` (PROCESSING
 |---|---|---|
 | `GET` | `/v1/pgs` | Browse; `size` max 20; Redis cache |
 | `GET` | `/v1/pgs/search` | Filters + same pagination envelope; Redis cache |
-| `GET` | `/v1/pgs/:pgId` | Full detail; `503` if any linked media missing from batch |
+| `GET` | `/v1/pgs/:pgId` | Full detail; omit images missing from batch (`200`); increment `pg_detail_media_missing_total` |
 
 **Search query params**: `cityId`, `roomType`, `minRent`, `maxRent`, `amenityIds` (comma-separated), `availability` (AVAILABLE \| FULL), `page`, `size`, `sort`.
 
@@ -63,6 +63,8 @@ Enums: `room_type` (SINGLE, DOUBLE, TRIPLE); `pg_idempotency_status` (PROCESSING
 **Detail**: full PG + `images[]` (resolved URLs), `rooms[]`, `amenities[]`, contact fields.
 
 **List thumbnail rule**: first image per PG (`min sort_order`); one Media batch per page (≤20 IDs). Missing thumbnail in batch → omit `thumbnailUrl`, log WARN, increment `pg_list_thumbnail_missing_total` (list still `200`).
+
+**Detail image rule**: one Media batch per detail; missing linked IDs → omit from `images[]`, log WARN, increment `pg_detail_media_missing_total` (detail still `200`).
 
 ### Admin (ADMIN only)
 
@@ -149,7 +151,7 @@ src/
 | `GET /health/ready` | Public | PostgreSQL required; Redis optional (§4.9) |
 | `GET /metrics` | Public | Prometheus |
 
-Metrics: `http_request_duration_seconds`, `pg_list_thumbnail_missing_total`, `redis_cache_bypass_total{service="pg"}`.
+Metrics: `http_request_duration_seconds`, `pg_list_thumbnail_missing_total`, `pg_detail_media_missing_total`, `redis_cache_bypass_total{service="pg"}`.
 
 ## 9. Background jobs
 
@@ -166,7 +168,7 @@ Metrics: `http_request_duration_seconds`, `pg_list_thumbnail_missing_total`, `re
 - Pagination/sort bounds, `minRent > maxRent`
 - Availability FULL at PG level
 - List thumbnail via one Media batch
-- Detail `503` on missing media in batch
+- Detail `200` with missing batch images omitted (not `503`)
 - Soft delete, image add/remove update, PATCH rooms
 - Idempotency row purge
 

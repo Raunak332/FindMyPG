@@ -190,9 +190,18 @@ export class AuthService {
         );
       }
       await this.redis.updateOtpAttempts(e164, dto.intent, record);
+      const remainingAttempts =
+        this.redis.maxOtpAttempts - record.attempts;
       throw new BadRequestException({
         code: ErrorCode.INVALID_OTP,
-        message: `Invalid OTP (${this.redis.maxOtpAttempts - record.attempts} attempts remaining)`,
+        message: `Invalid OTP (${remainingAttempts} attempts remaining)`,
+        details: [
+          {
+            field: 'otp',
+            message: 'Invalid OTP',
+            remainingAttempts,
+          },
+        ],
       });
     }
 
@@ -311,16 +320,6 @@ export class AuthService {
         HttpStatus.NOT_FOUND,
       );
     }
-  }
-
-  async findUserIdByPhone(phoneNumber: string): Promise<string | null> {
-    validateLocalPhone(phoneNumber);
-    const e164 = toE164(phoneNumber);
-    const user = await this.prisma.userAuth.findUnique({
-      where: { phoneNumber: e164 },
-      select: { userId: true },
-    });
-    return user?.userId ?? null;
   }
 
   private async issueTokens(

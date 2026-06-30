@@ -419,7 +419,7 @@ describe('PG Service (e2e)', () => {
   });
 
   describe('GET /v1/pgs/:pgId', () => {
-    it('returns 503 when linked media missing from batch', async () => {
+    it('returns 200 and omits missing images when linked media absent from batch', async () => {
       const create = await app.inject({
         method: 'POST',
         url: '/v1/admin/pg',
@@ -441,7 +441,10 @@ describe('PG Service (e2e)', () => {
         url: `/v1/pgs/${pgId}`,
         headers: authHeaders(USER_A, 'CUSTOMER'),
       });
-      expect(response.statusCode).toBe(503);
+      expect(response.statusCode).toBe(200);
+      const body = JSON.parse(response.body);
+      expect(body.images).toEqual([]);
+      expect(body.pgName).toBeDefined();
     });
   });
 

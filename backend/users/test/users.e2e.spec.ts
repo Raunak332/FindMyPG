@@ -392,19 +392,6 @@ describe('Users Service (e2e)', () => {
       expect(body.totalElements).toBe(2);
       expect(body.page).toBe(99);
     });
-
-    it('filters by userId', async () => {
-      const response = await app.inject({
-        method: 'GET',
-        url: `/v1/admin/users?userId=${USER_A}`,
-        headers: authHeaders(ADMIN, 'ADMIN'),
-      });
-
-      expect(response.statusCode).toBe(200);
-      const body = JSON.parse(response.body);
-      expect(body.content).toHaveLength(1);
-      expect(body.content[0].userId).toBe(USER_A);
-    });
   });
 
   describe('GET /docs-json', () => {

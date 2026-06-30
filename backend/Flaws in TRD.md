@@ -41,6 +41,13 @@
 | **`GET /v1/users/{userId}` profile IDOR** | §6.3.2 / §6.3.4: `CUSTOMER` may read/update own profile only (`{userId} === X-User-Id`); `ADMIN` may read/update any; `403 FORBIDDEN` before row load. Optional `GET /v1/users/me` alias (§6.3.3). | **Fixed** (TRD v1.23) |
 | **Per-IP rate limits behind ALB** | §12.7.1: Auth inbound only from ALB SG; Fastify `trustProxy` via `TRUST_PROXY_HOPS` (prod `1`); `getClientIp(req)` for all IP limits and CAPTCHA `remoteip`; strip `X-Real-IP` / `True-Client-IP`; health endpoints excluded; anti-patterns documented. | **Fixed** (TRD v1.23) |
 | **Admin role stale on token refresh** | §5.4.3: on every refresh, lookup `user_auth` and set JWT `role` from current `user_auth.role` — never copy from prior access token; promoted admin gets `ADMIN` on next refresh; demoted user loses `ADMIN` on next refresh. Aligned with §5.2.1, §12.1, §16.2. | **Fixed** (TRD v1.26) |
+| **PG detail 503 on missing batch media** | §8.5.4: omit missing linked images, return `200`, increment `pg_detail_media_missing_total` (aligned with list §8.5.3). PG service + e2e updated. | **Fixed** (TRD v1.33) |
+| **Search `amenityIds` unvalidated** | §8.5.5: max 10, no duplicates, positive integers, active FK check; PG search service validates. | **Fixed** (TRD v1.33) |
+| **Auth multipart proxy 10s timeout** | §9.4: JSON proxy 10s read; **multipart upload 120s read** for `POST /v1/media/upload`. Auth `proxy.service.ts` updated. | **Fixed** (TRD v1.33) |
+| **OTP `remainingAttempts` in message only** | §5.4.2: structured `details[].remainingAttempts` on `INVALID_OTP`. Auth service updated. | **Fixed** (TRD v1.33) |
+| **`users/TRD.md` age CHECK 13–120** | Sub-doc aligned to **16–100** matching §6.2 migration. | **Fixed** (2026-06-30) |
+
+**Frontend tracker:** see [frontend/Flaws in TRD.md](../frontend/Flaws%20in%20TRD.md) for mobile-specific flaws and v1.1 TRD fixes.
 
 **Residual watch items** (not blockers, but implement carefully):
 - Missed **`unlink`** after detach (network blip) may inflate `link_count` — log/retry; storage leak only, not broken images (§4.7, §7.6).

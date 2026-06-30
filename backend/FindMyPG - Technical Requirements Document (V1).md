@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| **Document Version** | 1.32 |
+| **Document Version** | 1.36 |
 | **Status** | Draft |
 | **Source PRD** | FindMyPG - Product Requirements Document (V1) |
 | **Backend Stack** | Node.js 20 LTS + TypeScript + NestJS |
@@ -11,6 +11,10 @@
 | **Audience** | Backend engineers, frontend engineers, DevOps, QA, security reviewers |
 
 > **Change Log**
+> - **v1.36 (2026-06-30)** — **Profile gate (dual enforcement)**: Auth proxy returns `403 PROFILE_INCOMPLETE` on browse/PG/admin routes when User Service has no profile row; exempt `POST /v1/users`, `GET /v1/users/me`, own `GET /v1/users/{userId}`, and all `/v1/media/*` during setup (§5.6.1, §17.2).
+> - **v1.35 (2026-06-30)** — Mobile biometric app unlock documented as **client-only** (Frontend TRD §7.6): no new Auth endpoints; existing refresh/logout/session semantics unchanged (§5.2.2).
+> - **v1.34 (2026-06-30)** — Removed admin phone search: no `phoneNumber` on `GET /v1/admin/users`; Auth proxy no longer resolves phone → `userId`; User Service list is pagination/sort only (§6.3.5).
+> - **v1.33 (2026-06-30)** — PG detail: omit missing batch images (`200`, `pg_detail_media_missing_total`) instead of `503` (§8.5.4). Search: `amenityIds` max 10, no duplicates, active-FK validation (§8.5.5). Auth: multipart proxy read timeout **120s** (§9.4). OTP verify: structured `details[].remainingAttempts` on `INVALID_OTP` (§5.4.2).
 > - **v1.32 (2026-06-30)** — Phase 6 OpenAPI: internal services publish JSON-only `GET /docs-json`; Auth aggregates at public `GET /docs` + `/docs-json` (OpenAPI 3.1, runtime merge with graceful degradation). App. F updated.
 > - **v1.31 (2026-06-30)** — Auth Service implemented (`backend/auth/`). Service sub-doc `auth/TRD.md` (§5, §9, §5.7). Appendix F: expanded `auth/src/` module tree (OTP, JWT, proxy, admin audit). §3.2: `auth/TRD.md` entry.
 > - **v1.30 (2026-06-30)** — PG Service implemented (`backend/pg/`). Service sub-doc `pg/TRD.md` (§8, §11, §4.5/§4.7/§4.8). Appendix F: expanded `pg/src/` module tree (search, Redis cache, idempotency, Media client). §3.2: `pg/TRD.md` entry.
@@ -261,7 +265,7 @@ Each backend service owns its own request/response DTOs and types (there is no s
 | **1. OTP screen** | Complete CAPTCHA → `POST /v1/auth/otp/send` (with `captchaToken`) → `POST /v1/auth/otp/verify` | User exists in `auth` only; JWT + `sessionId` issued; store `refreshToken` + `sessionId` securely; `profileComplete: false` |
 | **2. Profile Details screen** | `POST /v1/users` `{ fullName, age, profilePhotoMediaId? }` | User row created in `user`; navigate to main app |
 
-Frontend MUST NOT allow skipping Profile Details on first signup (`profileComplete: false`). On returning login, use `GET /v1/users/me` (preferred) or `GET /v1/users/{userId}` where `{userId}` matches the JWT `userId` claim — to detect incomplete profile.
+Frontend MUST NOT allow skipping Profile Details on first signup (`profileComplete: false`). **Auth Service enforces server-side**: proxied routes (browse, PG detail, cities, amenities, admin) return `403 PROFILE_INCOMPLETE` until `POST /v1/users` succeeds — see §5.6.1. On returning login, use `GET /v1/users/me` (preferred) or `GET /v1/users/{userId}` where `{userId}` matches the JWT `userId` claim — to detect incomplete profile.
 
 **CAPTCHA on OTP screen (web):** Render Cloudflare Turnstile (managed mode) before enabling "Send OTP". Pass the one-time `captchaToken` in each `POST /v1/auth/otp/send` request; reset the widget after send, failure, or token expiry (~2 min). Site key: `VITE_TURNSTILE_SITE_KEY` (public). Mobile apps: embed Turnstile in a WebView on the OTP screen for V1, or use native attestation in a later release.
 
@@ -715,7 +719,7 @@ Auth and PG readiness checks MUST NOT share a single global “Redis down = all 
 | Format | Cryptographically random string, **256 bits** (URL-safe Base64, ~43 chars) |
 | Expiry | **30 days** (per session row in `refresh_sessions.expires_at`) |
 | Storage (server) | **SHA-256 hash** (hex, 64 chars) in `refresh_sessions.token_hash`; plaintext token **never** stored |
-| Storage (client) | HttpOnly Secure cookie **or** secure mobile storage; NEVER localStorage for web |
+| Storage (client) | HttpOnly Secure cookie **or** secure mobile storage; NEVER localStorage for web. **Mobile biometric unlock** (Frontend §7.6): optional Face ID / fingerprint gate before reading locally stored refresh token — **no server-side biometric verification**; Auth behavior unchanged |
 | Lookup | O(1) indexed lookup: `token_hash = SHA-256(refreshToken)` → `SELECT … WHERE token_hash = ?` |
 | Rotation | Issue new refresh token on each `/auth/refresh` call; revoke previous session row and insert a new row |
 | Multi-device | Each signup/login on a device **inserts** a new `refresh_sessions` row; existing device sessions remain valid |
@@ -1088,6 +1092,24 @@ CREATE INDEX idx_admin_audit_log_entity
 
 **On wrong OTP**: increment `attempts` in Redis (on Redis error → `503 SERVICE_UNAVAILABLE`). At 5 failures → delete OTP key, set lockout key `otp-lockout:{+91phone}` (TTL 15 min) → `429 OTP_LOCKOUT`.
 
+**Structured remaining attempts**: On `400 INVALID_OTP`, include machine-readable count in `details`:
+
+```json
+{
+  "code": "INVALID_OTP",
+  "message": "Invalid OTP (3 attempts remaining)",
+  "details": [
+    {
+      "field": "otp",
+      "message": "Invalid OTP",
+      "remainingAttempts": 3
+    }
+  ]
+}
+```
+
+Clients MUST use `details[].remainingAttempts` (not parse `message`) for OTP UI.
+
 **Response** `201 Created` when `intent=SIGNUP`:
 
 ```json
@@ -1123,7 +1145,7 @@ CREATE INDEX idx_admin_audit_log_entity
 
 | Status | Code | Condition |
 |---|---|---|
-| 400 | `INVALID_OTP` | Wrong OTP (includes remaining attempts in message) |
+| 400 | `INVALID_OTP` | Wrong OTP; `details[0].remainingAttempts` when present (see structured response above) |
 | 400 | `OTP_EXPIRED` | OTP TTL elapsed |
 | 401 | `USER_NOT_FOUND` | LOGIN intent but phone not registered |
 | 409 | `PHONE_ALREADY_REGISTERED` | SIGNUP verify: phone already registered (includes race after parallel signups). **Not returned from `otp/send`.** |
@@ -1398,21 +1420,39 @@ Apply `InternalRequestGuard` globally on User, Media, and PG services. Apply `@R
 | `PATCH /v1/admin/pg/{pgId}/rooms` | Proxy → PG | Yes | **Yes** | ADMIN |
 | `GET /v1/admin/users` | Proxy → User | Yes | **Yes** | ADMIN |
 
-> **Admin phone search**: When the client passes `phoneNumber` on `GET /v1/admin/users`, Auth Service resolves it to `user_auth.user_id` and forwards `GET /v1/admin/users?userId={uuid}` to User Service (§6.3.5). User Service never receives raw phone numbers.
+#### 5.6.1 Profile gate (Auth proxy)
+
+After JWT validation, Auth Service checks whether the caller has completed **`POST /v1/users`** before proxying **non-exempt** routes.
+
+**Mechanism**: `GET {USER_SERVICE}/v1/users/me` with injected S2S headers. `200` → allow proxy; `404 PROFILE_NOT_FOUND` → **`403 PROFILE_INCOMPLETE`** (fail closed). User Service down during check → `503 SERVICE_UNAVAILABLE`.
+
+**Exempt routes** (allowed without profile — profile setup only):
+
+| Route | Reason |
+|---|---|
+| `POST /v1/users` | Create profile |
+| `GET /v1/users/me` | Client routing / status check (`404` when incomplete) |
+| `GET /v1/users/{userId}` | Own profile read only (`{userId}` === JWT `userId`; may `404`) |
+| `/v1/media/*` | Profile photo upload and preview during setup |
+
+**Gated routes** (require profile): all `/v1/pgs/*`, `/v1/cities`, `/v1/amenities`, `/v1/admin/*`, `PUT /v1/users/{userId}`, and admin user list.
+
+**Client obligation**: Mobile app MUST also route incomplete users to Profile Setup on splash (`GET /v1/users/me` → `404`) and on API `403 PROFILE_INCOMPLETE` (Frontend TRD §4.6).
 
 **Auth Service proxy flow (all JWT-required routes)**:
 
 ```
 1. Client → Auth Service with Authorization: Bearer <JWT>
 2. Auth validates JWT (signature, claims, **`jti` blacklist via Redis** — §4.9) → extracts { userId, role }
-3. Auth strips any client-supplied X-User-Id / X-User-Role
-4. Auth proxies to internal service with:
+3. **Profile gate** (§5.6.1): if route requires complete profile, verify User Service row exists; else `403 PROFILE_INCOMPLETE`
+4. Auth strips any client-supplied X-User-Id / X-User-Role
+5. Auth proxies to internal service with:
      X-Internal-Service-Key: <secret>
      X-User-Id:    <userId from JWT>
      X-User-Role:  <role from JWT>
      X-Idempotency-Key: <value>   (when present on client request — required for upload and admin PG create)
-5. Internal service trusts headers (InternalRequestGuard) → executes logic
-6. On admin write routes (`/v1/admin/*` mutations only): if downstream returns 2xx, Auth inserts `admin_audit_log` row (§5.7.2) before returning to client
+6. Internal service trusts headers (InternalRequestGuard) → executes logic
+7. On admin write routes (`/v1/admin/*` mutations only): if downstream returns 2xx, Auth inserts `admin_audit_log` row (§5.7.2) before returning to client
 ```
 
 If JWT is missing or invalid on any proxied route → Auth returns `401` immediately. **Internal services are never called.**
@@ -1719,7 +1759,7 @@ Preferred client path when the app needs the logged-in user's profile and should
 **Internal headers received**: `X-User-Id`, `X-User-Role`  
 **Authorization**: `@Roles('ADMIN')` on User Service
 
-Supports pagination (`page`, `size`, `sort` per §4.5.1 — `createdAt,*`, `fullName,*`), optional exact-match filter by `userId`, and phone search **via Auth Service** (User Service does not store phone numbers).
+Supports pagination (`page`, `size`, `sort` per §4.5.1 — `createdAt,*`, `fullName,*`) only. **No phone search in V1** — admins browse the paginated list and open a user by `userId` from a row.
 
 **Query parameters**:
 
@@ -1728,16 +1768,8 @@ Supports pagination (`page`, `size`, `sort` per §4.5.1 — `createdAt,*`, `full
 | `page` | integer (0-based) | `0` | §4.5 validation |
 | `size` | integer | `20` | Min `1`, max `100` (§4.5.2) |
 | `sort` | string | `createdAt,desc` | Whitelist per §4.5.1 |
-| `userId` | UUID | — | Optional exact match; Auth sets this when admin searches by phone (see below) |
 
-**Phone search (Auth proxy — not a User Service query param)**:
-
-1. Client sends `GET /v1/admin/users?phoneNumber=9876543210` to **Auth Service** (10-digit bare number per §4.3).
-2. Auth validates phone format, looks up `user_auth.user_id` by E.164 `+91{phoneNumber}`.
-3. If no auth row → Auth returns `404 USER_NOT_FOUND` (or empty list — product choice; V1: proxy with `userId` filter only when found).
-4. Auth proxies to User Service: `GET /v1/admin/users?userId={resolvedUuid}` with injected identity headers.
-
-User Service **never** accepts or stores `phoneNumber`. Block/suspend flags are Auth-side (`user_auth.role`) — V1 admin list is profile data only (list + view).
+User Service does not store phone numbers. Block/suspend flags are Auth-side (`user_auth.role`) — V1 admin list is profile data only (list + view).
 
 **Response** `200 OK` (§4.5 envelope; no per-row `profilePhotoUrl` — §4.5.2):
 
@@ -2530,9 +2562,8 @@ Ordered by `sort_order`, then `name`. Only rows where `is_active = TRUE`.
 **Processing**:
 1. Load `pg` (join `cities` for display name), `pg_rooms`, `pg_amenities` (join `amenities` for display names), and `pg_media` (ordered by `sort_order`) for `pgId`; `404 NOT_FOUND` if missing or `is_active = false`
 2. If `pg_media` rows exist: collect all `media_id`s and call Media Service **once** — `GET /internal/v1/media/batch?ids={comma-separated mediaIds}` (§7.5.3)
-3. If any requested `mediaId` is absent from the batch response → `503 SERVICE_UNAVAILABLE` (data inconsistency; log for ops)
-4. Merge batch results into `images[]` preserving `pg_media.sort_order`
-5. Return full PG object including `contactPhone` (**V1**). **V2** removes `contactPhone` from this response and adds click-to-reveal via `POST /v1/pgs/{pgId}/contact/reveal` (§19).
+3. Merge batch results into `images[]` preserving `pg_media.sort_order`; **omit** any linked `mediaId` absent from the batch response (same resilience as list §8.5.3), log `WARN`, increment `pg_detail_media_missing_total` — do **not** fail the whole detail response
+4. Return full PG object including `contactPhone` (**V1**). **V2** removes `contactPhone` from this response and adds click-to-reveal via `POST /v1/pgs/{pgId}/contact/reveal` (§19).
 
 **Response** `200 OK`:
 
@@ -2602,6 +2633,7 @@ GET /v1/pgs/search?cityId=1&roomType=SINGLE&minRent=8000&maxRent=15000&amenityId
 - If both `minRent` and `maxRent` are supplied and `minRent > maxRent` → `400 VALIDATION_ERROR` with `details` (e.g. `"minRent must be less than or equal to maxRent"`).
 - Each of `minRent` / `maxRent`, if supplied, MUST be a non-negative integer.
 - `cityId`, if supplied, MUST reference an active row in `cities`; each `amenityId` in `amenityIds` MUST reference an active row in `amenities`.
+- `amenityIds`: max **10** IDs (same cap as PG create §8.3); reject duplicates; reject non-positive or non-integer values → `400 VALIDATION_ERROR`.
 
 **Processing**: Run search query per §11.1 with supplied filter params; `totalElements` = `COUNT(*)` over `filtered_pgs` (§11.1.1).
 
@@ -2672,7 +2704,8 @@ Internal endpoints (`/internal/v1/*`) accept only `X-Internal-Service-Key` — n
 
 | Pattern | Config | Applies To |
 |---|---|---|
-| Timeout | 3s connect, 10s read | Auth → internal service proxy calls |
+| Timeout | 3s connect, **10s read** | Auth → internal service proxy (JSON GET/POST) |
+| Timeout | 3s connect, **120s read** | Auth → Media Service **multipart upload** proxy (`POST /v1/media/upload`) — must exceed client upload timeout on slow mobile networks |
 | Retry | 2 retries, exponential backoff | Idempotent GETs only (Auth proxy) |
 | Circuit breaker | 50% failure rate, 30s open | Auth → Media/PG proxy |
 | Bulkhead | Separate Axios instance per downstream | Auth proxy module |
@@ -3333,6 +3366,7 @@ ECS/K8s probes: `livenessProbe → /health/live`, `readinessProbe → /health/re
 | `admin_audit_writes_total` | Counter | `action` |
 | `refresh_token_reuse_detected_total` | Counter | — (§5.4.3 step 7 — revoked token replay; all user sessions revoked) |
 | `pg_list_thumbnail_missing_total` | Counter | — (§8.5.3 — first-image `media_id` absent from batch on list/search; item omitted, list still `200`) |
+| `pg_detail_media_missing_total` | Counter | — (§8.5.4 — linked `media_id` absent from batch on detail; image omitted, detail still `200`) |
 
 Expose metrics at `GET /metrics` via `prom-client` default registry. Instrument with a NestJS interceptor or `@opentelemetry/instrumentation-http`.
 
@@ -3422,7 +3456,7 @@ Run tests in CI: `pnpm turbo test` across all services. Use `jest --coverage` wi
 - OTP verify with correct/wrong/expired OTP (HMAC-SHA256 + constant-time compare)
 - Lockout after 5 failed verify attempts
 - SIGNUP verify creates auth row only (no user row)
-- SIGNUP verify returns profileComplete: false
+- Profile gate: user with JWT but no `POST /v1/users` → `GET /v1/pgs` returns `403 PROFILE_INCOMPLETE`; `GET /v1/users/me` returns `404`; `POST /v1/media/upload` allowed (§5.6.1)
 - POST /v1/users creates profile on details screen
 - POST /v1/users returns 409 if profile already exists
 - GET /v1/users/me returns 404 before profile created
@@ -3475,7 +3509,7 @@ Run tests in CI: `pnpm turbo test` across all services. Use `jest --coverage` wi
 - Customer cannot call admin endpoints (403)
 - Soft delete removes PG from search results
 - PG detail (`GET /v1/pgs/{pgId}`) resolves all image URLs via **one** `GET /internal/v1/media/batch?ids=...` call (not per-image loops)
-- PG detail returns `503` if any linked `mediaId` is missing from batch response
+- PG detail returns `200` with missing linked images omitted when absent from batch; increments `pg_detail_media_missing_total` (§8.5.4)
 - Search with Redis down: bypass cache, return `200` from PostgreSQL (§4.9)
 - Search cache TTL-only (V1): after admin PG update, repeat identical search within 5 min → cached (stale) list until TTL expires; `GET /v1/pgs/{pgId}` reflects DB immediately (§11.5)
 
@@ -3546,6 +3580,7 @@ Seed script for staging:
 | 401 | `TOKEN_REUSE_DETECTED` | Replay of an already-revoked refresh token; all active sessions for that user revoked (§5.4.3) |
 | 401 | `USER_NOT_FOUND` | LOGIN verify but phone not registered |
 | 403 | `FORBIDDEN` | Insufficient role/permissions; `CUSTOMER` requested or updated another user's profile (§6.3.2, §6.3.4) or another user's media (§7.5.2) |
+| 403 | `PROFILE_INCOMPLETE` | JWT valid but `POST /v1/users` not completed; client attempted a gated route (§5.6.1) |
 | 403 | `PHONE_MISMATCH` | Logout phone does not match authenticated user |
 | 404 | `NOT_FOUND` | Resource not found |
 | 404 | `PROFILE_NOT_FOUND` | Auth account exists but `POST /v1/users` not yet completed |

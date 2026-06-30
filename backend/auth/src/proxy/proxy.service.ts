@@ -1,6 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -16,12 +19,13 @@ import {
   USER_ROLE_HEADER,
 } from '../common/constants';
 import { ErrorCode } from '../common/error-codes';
-import { AuthService } from '../auth/auth.service';
 import { AdminAuditService } from '../admin-audit/admin-audit.service';
+import { UsersClient } from '../users/users.client';
 import type { AuthUser } from './jwt-auth.guard';
 import {
   checkRouteAuthorization,
   getTargetBaseUrl,
+  requiresCompleteProfile,
   resolveAdminAuditMapping,
   resolveProxyTarget,
 } from './route-config';
@@ -44,8 +48,8 @@ export class ProxyService {
 
   constructor(
     private readonly http: HttpService,
-    private readonly authService: AuthService,
     private readonly adminAudit: AdminAuditService,
+    private readonly usersClient: UsersClient,
   ) {
     this.internalKey = getEnv().INTERNAL_SERVICE_KEY;
   }
@@ -56,21 +60,15 @@ export class ProxyService {
     user: AuthUser,
   ): Promise<void> {
     const url = new URL(req.url, 'http://localhost');
-    let path = url.pathname;
+    const path = url.pathname;
     const query = url.search;
 
     if (path.startsWith('/v1/admin/users') && url.searchParams.has('phoneNumber')) {
-      const phoneNumber = url.searchParams.get('phoneNumber')!;
-      const userId = await this.authService.findUserIdByPhone(phoneNumber);
-      if (!userId) {
-        throw new NotFoundException({
-          code: ErrorCode.NOT_FOUND,
-          message: 'User not found for phone number',
-        });
-      }
-      url.searchParams.delete('phoneNumber');
-      url.searchParams.set('userId', userId);
-      path = url.pathname;
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'phoneNumber filter is not supported on admin user list',
+        details: [{ field: 'phoneNumber', message: 'Use paginated list only' }],
+      });
     }
 
     const targetPath = `${path}${url.search || query}`;
@@ -83,6 +81,21 @@ export class ProxyService {
     }
 
     checkRouteAuthorization(req.method, path, user.userId, user.role);
+
+    if (requiresCompleteProfile(req.method, path, user.userId)) {
+      const requestId = req.headers[REQUEST_ID_HEADER];
+      const hasProfile = await this.usersClient.hasCompleteProfile(
+        user.userId,
+        user.role,
+        typeof requestId === 'string' ? requestId : undefined,
+      );
+      if (!hasProfile) {
+        throw new ForbiddenException({
+          code: ErrorCode.PROFILE_INCOMPLETE,
+          message: 'Complete your profile before accessing this resource',
+        });
+      }
+    }
 
     const baseUrl = getTargetBaseUrl(target);
     const fullUrl = `${baseUrl}${targetPath}`;
@@ -228,7 +241,7 @@ export class ProxyService {
           data: form,
           validateStatus: () => true,
           responseType: 'arraybuffer',
-          timeout: 10000,
+          timeout: 120_000,
           maxBodyLength: Infinity,
           maxContentLength: Infinity,
         }),

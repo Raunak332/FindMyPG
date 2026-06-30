@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma';
 import { ErrorCode } from '../common/error-codes';
-import { PG_LIST_SIZE } from '../common/constants';
+import { MAX_PG_AMENITIES, PG_LIST_SIZE } from '../common/constants';
 import {
   PG_LIST_SORT,
   PG_LIST_SORT_DEFAULT,
@@ -56,6 +56,7 @@ export class PgSearchService {
   ) {
     const normalizedQuery = this.coerceQueryNumbers(query);
     this.validateSearchParams(normalizedQuery);
+    await this.validateSearchFilters(normalizedQuery);
     const pagination = resolvePagination(query.page, query.size, PG_LIST_SIZE);
     if (
       pagination.size < PG_LIST_SIZE.min ||
@@ -128,6 +129,61 @@ export class PgSearchService {
         details: [
           { field: 'minRent', message: 'Must be <= maxRent' },
         ],
+      });
+    }
+
+    const amenityIds = query.amenityIds ?? [];
+    if (amenityIds.length > MAX_PG_AMENITIES) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: `amenityIds must contain at most ${MAX_PG_AMENITIES} values`,
+        details: [{ field: 'amenityIds', message: 'Too many amenity IDs' }],
+      });
+    }
+    if (amenityIds.some((id) => !Number.isInteger(id) || id <= 0)) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'Each amenityId must be a positive integer',
+        details: [{ field: 'amenityIds', message: 'Invalid amenity ID' }],
+      });
+    }
+    const uniqueAmenities = new Set(amenityIds);
+    if (uniqueAmenities.size !== amenityIds.length) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'amenityIds must not contain duplicates',
+        details: [{ field: 'amenityIds', message: 'Duplicate amenity ID' }],
+      });
+    }
+  }
+
+  private async validateSearchFilters(query: PgSearchQuery): Promise<void> {
+    if (query.cityId !== undefined) {
+      const city = await this.prisma.city.findFirst({
+        where: { cityId: query.cityId, isActive: true },
+      });
+      if (!city) {
+        throw new BadRequestException({
+          code: ErrorCode.VALIDATION_ERROR,
+          message: 'cityId is invalid or inactive',
+          details: [{ field: 'cityId', message: 'Unknown or inactive city' }],
+        });
+      }
+    }
+
+    const amenityIds = query.amenityIds ?? [];
+    if (amenityIds.length === 0) {
+      return;
+    }
+
+    const count = await this.prisma.amenity.count({
+      where: { amenityId: { in: amenityIds }, isActive: true },
+    });
+    if (count !== amenityIds.length) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'One or more amenityIds are invalid or inactive',
+        details: [{ field: 'amenityIds', message: 'Unknown or inactive amenity' }],
       });
     }
   }

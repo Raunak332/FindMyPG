@@ -5,7 +5,7 @@
 | **Service** | auth |
 | **Port** | 8080 |
 | **Parent TRD** | ../FindMyPG - Technical Requirements Document (V1).md |
-| **Parent version** | 1.32 |
+| **Parent version** | 1.36 |
 | **Last updated** | 2026-06-30 |
 
 > Sub-document scoped to this service only. Cross-cutting rules (identity headers,
@@ -44,7 +44,11 @@ Enum: `UserRole` (ADMIN, CUSTOMER).
 
 **Proxied routes** (§5.6): all `/v1/users/*`, `/v1/media/*`, `/v1/pgs/*`, `/v1/cities`, `/v1/amenities`, `/v1/admin/*` — JWT required except the three auth-exempt routes above.
 
-**Admin phone search**: `GET /v1/admin/users?phoneNumber=` → Auth resolves to `?userId=` before proxying.
+`GET /v1/admin/users?phoneNumber=` is **not supported** — returns `400 VALIDATION_ERROR` if sent.
+
+**Mobile biometric unlock** (Frontend TRD §7.6): client-only; no Auth API changes. After OTP, the app may store the refresh token behind OS biometrics and call `POST /v1/auth/refresh` as today.
+
+**Profile gate** (§5.6.1): before proxying gated routes, Auth calls User Service `GET /v1/users/me`. Missing profile → `403 PROFILE_INCOMPLETE`. Exempt: `POST /v1/users`, `GET /v1/users/me`, own `GET /v1/users/{userId}`, `/v1/media/*`.
 
 ## 4. Proxy flow
 
@@ -109,6 +113,9 @@ src/
 │   ├── proxy.controller.ts, proxy.service.ts
 │   ├── route-config.ts, jwt-auth.guard.ts
 │   └── strip-headers.middleware.ts
+├── users/
+│   ├── users.module.ts
+│   └── users.client.ts       # profile gate check via GET /v1/users/me
 ├── admin-audit/admin-audit.service.ts
 ├── prisma/prisma.module.ts
 └── health/health.controller.ts   # Postgres + Redis required on /health/ready
@@ -130,7 +137,7 @@ Metrics: `otp_send_total`, `captcha_verify_total`, `sms_global_budget_blocked_to
 - OTP send/verify, anti-enumeration, lockout, refresh rotation/reuse
 - Logout phone mismatch, JWT blacklist
 - Sessions list
-- Proxy: 401/403, header injection/strip, phone search rewrite, admin audit on 2xx/skip on 4xx
+- Proxy: 401/403, profile gate (`PROFILE_INCOMPLETE`), header injection/strip, admin phone search rejected, admin audit on 2xx/skip on 4xx
 - Health readiness
 
 ## 10. OpenAPI (`/docs`)

@@ -143,6 +143,19 @@ describe('Auth Service (e2e)', () => {
     return { authorization: `Bearer ${accessToken}` };
   }
 
+  function mockProfileGate(userId: string, complete: boolean) {
+    nock(USER_BASE)
+      .get('/v1/users/me')
+      .matchHeader(USER_ID_HEADER, userId)
+      .matchHeader(INTERNAL_SERVICE_KEY_HEADER, INTERNAL_KEY)
+      .reply(
+        complete ? 200 : 404,
+        complete
+          ? { userId, fullName: 'Test User', age: 24 }
+          : { code: 'PROFILE_NOT_FOUND' },
+      );
+  }
+
   describe('POST /v1/auth/otp/send', () => {
     it('returns 200 for valid SIGNUP request', async () => {
       const response = await app.inject({
@@ -354,8 +367,39 @@ describe('Auth Service (e2e)', () => {
       expect(response.statusCode).toBe(403);
     });
 
+    it('returns 403 PROFILE_INCOMPLETE when browsing without profile', async () => {
+      const signup = await signupUser();
+      mockProfileGate(signup.userId, false);
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/v1/pgs',
+        headers: authHeader(signup.accessToken),
+      });
+      expect(response.statusCode).toBe(403);
+      expect(JSON.parse(response.body).code).toBe('PROFILE_INCOMPLETE');
+      expect(nock.isDone()).toBe(true);
+    });
+
+    it('allows GET /v1/users/me without complete profile', async () => {
+      const signup = await signupUser();
+      nock(USER_BASE)
+        .get('/v1/users/me')
+        .matchHeader(USER_ID_HEADER, signup.userId)
+        .reply(404, { code: 'PROFILE_NOT_FOUND' });
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/v1/users/me',
+        headers: authHeader(signup.accessToken),
+      });
+      expect(response.statusCode).toBe(404);
+      expect(nock.isDone()).toBe(true);
+    });
+
     it('proxies with injected identity headers', async () => {
       const signup = await signupUser();
+      mockProfileGate(signup.userId, true);
       nock(PG_BASE)
         .get('/v1/pgs')
         .matchHeader(INTERNAL_SERVICE_KEY_HEADER, INTERNAL_KEY)
@@ -374,6 +418,7 @@ describe('Auth Service (e2e)', () => {
 
     it('strips spoofed identity headers from client', async () => {
       const signup = await signupUser();
+      mockProfileGate(signup.userId, true);
       nock(PG_BASE)
         .get('/v1/pgs')
         .matchHeader(USER_ID_HEADER, signup.userId)
@@ -391,7 +436,7 @@ describe('Auth Service (e2e)', () => {
       expect(nock.isDone()).toBe(true);
     });
 
-    it('rewrites admin phone search to userId', async () => {
+    it('rejects admin phone search query param', async () => {
       const signup = await signupUser(PHONE_A);
       await prisma.userAuth.update({
         where: { userId: signup.userId },
@@ -404,18 +449,14 @@ describe('Auth Service (e2e)', () => {
       });
       const adminAccess = JSON.parse(refreshed.body).accessToken;
 
-      nock(USER_BASE)
-        .get('/v1/admin/users')
-        .query({ userId: signup.userId })
-        .reply(200, { content: [] });
-
       const response = await app.inject({
         method: 'GET',
         url: `/v1/admin/users?phoneNumber=${PHONE_A}`,
         headers: authHeader(adminAccess),
       });
-      expect(response.statusCode).toBe(200);
-      expect(nock.isDone()).toBe(true);
+      expect(response.statusCode).toBe(400);
+      const body = JSON.parse(response.body);
+      expect(body.code).toBe('VALIDATION_ERROR');
     });
 
     it('writes admin audit log on successful PG create', async () => {
@@ -424,6 +465,7 @@ describe('Auth Service (e2e)', () => {
         where: { userId: signup.userId },
         data: { role: 'ADMIN' },
       });
+      mockProfileGate(signup.userId, true);
       const pgId = '550e8400-e29b-41d4-a716-446655440099';
       nock(PG_BASE)
         .post('/v1/admin/pg')
@@ -451,6 +493,7 @@ describe('Auth Service (e2e)', () => {
         where: { userId: signup.userId },
         data: { role: 'ADMIN' },
       });
+      mockProfileGate(signup.userId, true);
       nock(PG_BASE).post('/v1/admin/pg').reply(400, { code: 'VALIDATION_ERROR' });
 
       const tokens = jwtService.signAccessToken(signup.userId, 'ADMIN');

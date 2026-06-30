@@ -5,7 +5,7 @@
 | **Service** | users |
 | **Port** | 8082 |
 | **Parent TRD** | ../FindMyPG - Technical Requirements Document (V1).md |
-| **Parent version** | 1.29 |
+| **Parent version** | 1.36 |
 | **Last updated** | 2026-06-30 |
 
 > Sub-document scoped to this service only. Cross-cutting rules (identity headers,
@@ -28,7 +28,7 @@ Prisma model `User` maps to `users`:
 |---|---|---|
 | `user_id` | UUID PK | Matches Auth `user_auth.user_id` |
 | `full_name` | VARCHAR(100) | Alphanumeric + spaces |
-| `age` | INT nullable | CHECK 13–120 (migration) |
+| `age` | INT nullable | CHECK 16–100 (migration `chk_age_range`) |
 | `profile_photo_media_id` | UUID nullable | Logical FK to Media Service |
 | `created_at` / `updated_at` | TIMESTAMPTZ | |
 
@@ -44,7 +44,7 @@ Prisma model `User` maps to `users`:
 
 **Response shape** (`UserResponseDto`): `userId`, `fullName`, `age`, `profilePhotoMediaId`, `profilePhotoUrl?`, `createdAt`, `updatedAt` (ISO 8601).
 
-**Admin list**: `content[]` with `userId`, `fullName`, `age`, `createdAt`; pagination `page`, `size`, `totalElements`, `totalPages`. Optional `?userId=` filter (Auth resolves phone search in Phase 5).
+**Admin list**: `content[]` with `userId`, `fullName`, `age`, `createdAt`; pagination `page`, `size`, `totalElements`, `totalPages`. Paginated browse only — no phone search in V1.
 
 ## 4. Inbound / outbound S2S calls
 
@@ -117,7 +117,7 @@ None in V1.
 - GET `/me` `404` before profile; `200` after create
 - GET `/:userId` owner `200`; other CUSTOMER `403`; ADMIN `200`; bad UUID `400`
 - PUT other CUSTOMER `403`; replace photo (link new → commit → unlink old); clear photo
-- Admin list: CUSTOMER `403`; ADMIN pagination; invalid sort `400`; `size=101` `400`; empty page; `userId` filter
+- Admin list: CUSTOMER `403`; ADMIN pagination; invalid sort `400`; `size=101` `400`; empty page
 
 Requires Postgres on `localhost:5433`. Media calls mocked with nock.
 
@@ -147,4 +147,5 @@ pnpm test
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.1 | 2026-06-30 | Removed admin phone search; list is pagination/sort only |
 | 1.0 | 2026-06-30 | Retroactive sub-doc for Phase 2 implementation |

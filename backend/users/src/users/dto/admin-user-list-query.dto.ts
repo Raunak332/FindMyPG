@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { PaginationQueryDto } from '../../common/pagination/pagination.util';
 import { ADMIN_USER_LIST_SIZE } from '../../common/constants';
 
@@ -9,11 +9,6 @@ export class AdminUserListQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   sort?: string;
-
-  @ApiPropertyOptional({ format: 'uuid' })
-  @IsOptional()
-  @IsUUID('4')
-  userId?: string;
 
   @IsOptional()
   @Type(() => Number)
