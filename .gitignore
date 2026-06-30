@@ -1,0 +1,32 @@
+# OS / editor
+.DS_Store
+.cursor/
+
+# Dependencies & build (backend monorepo)
+.pnpm-store/
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+.turbo/
+
+# Prisma generated client
+**/generated/
+**/.prisma/
+
+# Test / coverage
+coverage/
+*.lcov
+
+# Env files (never commit secrets; .env.example IS committed)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Local data volumes
+.data/

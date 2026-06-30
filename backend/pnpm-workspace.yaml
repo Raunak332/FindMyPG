@@ -1,0 +1,8 @@
+# Dev-only workspace. Each service is self-contained (own package.json, lockfile,
+# tsconfig, Dockerfile) and can be lifted into its own repo by copying its folder.
+# Service folders are added in later phases.
+packages:
+  - "auth"
+  - "users"
+  - "media"
+  - "pg"

@@ -1,0 +1,33 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "FindMyPG PG API", "version": "1.0" },
+  "paths": {
+    "/v1/pgs": {
+      "get": {
+        "operationId": "PgController_browse",
+        "tags": ["pg"],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/v1/pgs/search": {
+      "get": {
+        "operationId": "PgController_search",
+        "tags": ["pg"],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/v1/cities": {
+      "get": {
+        "operationId": "ReferenceController_listCities",
+        "tags": ["reference"],
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "PgDetailResponseDto": { "type": "object" }
+    }
+  },
+  "tags": [{ "name": "pg" }, { "name": "reference" }]
+}

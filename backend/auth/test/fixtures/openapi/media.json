@@ -1,0 +1,26 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "FindMyPG Media API", "version": "1.0" },
+  "paths": {
+    "/v1/media/upload": {
+      "post": {
+        "operationId": "MediaController_upload",
+        "tags": ["media"],
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/media/{mediaId}": {
+      "get": {
+        "operationId": "MediaController_getById",
+        "tags": ["media"],
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "UploadResponseDto": { "type": "object" }
+    }
+  },
+  "tags": [{ "name": "media" }]
+}

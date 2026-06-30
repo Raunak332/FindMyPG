@@ -1,0 +1,39 @@
+import { HttpModule } from '@nestjs/axios';
+import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { getEnv } from '../common/config/env.schema';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
+import { AuthJwtService } from './jwt.service';
+import { RefreshSessionService } from './refresh-session.service';
+import { MockCaptchaProvider } from './captcha/mock.provider';
+import { TurnstileCaptchaProvider } from './captcha/turnstile.provider';
+import { MockSmsProvider } from './sms/mock.provider';
+import {
+  GupshupSmsProvider,
+  Msg91SmsProvider,
+  TwilioSmsProvider,
+} from './sms/stub.providers';
+
+@Module({
+  imports: [
+    HttpModule,
+    JwtModule.register({
+      secret: getEnv().JWT_SECRET,
+    }),
+  ],
+  controllers: [AuthController],
+  providers: [
+    AuthService,
+    AuthJwtService,
+    RefreshSessionService,
+    MockCaptchaProvider,
+    TurnstileCaptchaProvider,
+    MockSmsProvider,
+    GupshupSmsProvider,
+    Msg91SmsProvider,
+    TwilioSmsProvider,
+  ],
+  exports: [AuthService, AuthJwtService],
+})
+export class AuthModule {}

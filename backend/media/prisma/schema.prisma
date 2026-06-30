@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  DOCUMENT
+
+  @@map("media_type")
+}
+
+enum IdempotencyStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+
+  @@map("idempotency_status")
+}
+
+model Media {
+  mediaId    String    @id @default(uuid()) @map("media_id") @db.Uuid
+  s3Bucket   String    @map("s3_bucket") @db.VarChar(100)
+  s3Key      String    @map("s3_key") @db.VarChar(500)
+  s3Url      String    @map("s3_url") @db.VarChar(1000)
+  mediaType  MediaType @map("media_type")
+  mimeType   String    @map("mime_type") @db.VarChar(100)
+  fileSize   BigInt    @map("file_size")
+  uploadedBy String    @map("uploaded_by") @db.Uuid
+  linkCount  Int       @default(0) @map("link_count")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  idempotencyKeys MediaIdempotencyKey[]
+
+  @@index([uploadedBy], map: "idx_media_uploaded_by")
+  @@index([createdAt(sort: Desc)], map: "idx_media_created_at")
+  @@map("media")
+}
+
+model MediaIdempotencyKey {
+  userId             String            @map("user_id") @db.Uuid
+  idempotencyKey     String            @map("idempotency_key") @db.VarChar(128)
+  requestFingerprint String            @map("request_fingerprint") @db.Char(64)
+  status             IdempotencyStatus @default(PROCESSING)
+  mediaId            String?           @map("media_id") @db.Uuid
+  httpStatus         Int?              @map("http_status") @db.SmallInt
+  responseBody       Json?             @map("response_body")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt        DateTime?         @map("completed_at") @db.Timestamptz(6)
+
+  media Media? @relation(fields: [mediaId], references: [mediaId])
+
+  @@id([userId, idempotencyKey])
+  @@index([createdAt], map: "idx_media_idempotency_created")
+  @@index([mediaId], map: "idx_media_idempotency_media_id")
+  @@map("media_idempotency_keys")
+}

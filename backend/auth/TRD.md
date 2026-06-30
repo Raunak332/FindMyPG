@@ -1,0 +1,173 @@
+# FindMyPG — Auth Service TRD (V1 sub-doc)
+
+| Field | Value |
+|---|---|
+| **Service** | auth |
+| **Port** | 8080 |
+| **Parent TRD** | ../FindMyPG - Technical Requirements Document (V1).md |
+| **Parent version** | 1.32 |
+| **Last updated** | 2026-06-30 |
+
+> Sub-document scoped to this service only. Cross-cutting rules (identity headers,
+> error envelope, Redis fail-closed policies §4.9) remain in the parent TRD.
+
+## 1. Responsibilities & boundaries
+
+- OTP signup/login via SMS (mock provider in dev; Gupshup/MSG91/Twilio stubs for prod)
+- JWT access tokens (HS256, 15 min) + refresh token rotation (PostgreSQL `refresh_sessions`)
+- Single JWT validation checkpoint for the platform
+- Reverse proxy to User, Media, and PG services with identity header injection
+- Strip spoofed `X-User-Id`, `X-User-Role`, `X-Internal-Service-Key` on ingress
+- Redis: OTP store, rate limits, SMS budget, JWT `jti` blacklist (all fail-closed except N/A paths)
+- Central `admin_audit_log` for successful admin write mutations
+- First-admin bootstrap CLI (`scripts/bootstrap-admin.ts`)
+- **Must NOT** store user profiles, media blobs, or PG listing data
+
+## 2. Database schema
+
+Tables: `user_auth`, `refresh_sessions`, `admin_audit_log` (see parent TRD §5.3).
+
+Enum: `UserRole` (ADMIN, CUSTOMER).
+
+**Phone**: stored E.164 `+91[6-9]…`; API accepts 10-digit Indian mobile only.
+
+## 3. API endpoints (local)
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| `POST` | `/v1/auth/otp/send` | No | CAPTCHA required; anti-enumeration |
+| `POST` | `/v1/auth/otp/verify` | No | SIGNUP `201` + `profileComplete: false`; LOGIN `200` |
+| `POST` | `/v1/auth/refresh` | No (refresh token body) | Rotation; reuse → `TOKEN_REUSE_DETECTED` |
+| `POST` | `/v1/auth/logout` | Bearer JWT + phone | Blacklist `jti`; revoke all refresh rows |
+| `GET` | `/v1/auth/sessions` | Bearer JWT | Active sessions |
+| `DELETE` | `/v1/auth/sessions/:sessionId` | Bearer JWT | Per-device revoke |
+
+**Proxied routes** (§5.6): all `/v1/users/*`, `/v1/media/*`, `/v1/pgs/*`, `/v1/cities`, `/v1/amenities`, `/v1/admin/*` — JWT required except the three auth-exempt routes above.
+
+**Admin phone search**: `GET /v1/admin/users?phoneNumber=` → Auth resolves to `?userId=` before proxying.
+
+## 4. Proxy flow
+
+1. Strip spoofed headers (middleware)
+2. Validate JWT + `jti` blacklist (Redis fail-closed)
+3. API rate limit (100/min IP, 300/min user)
+4. Role / ownership checks per route table
+5. Forward with `X-Internal-Service-Key`, `X-User-Id`, `X-User-Role`
+6. On admin write 2xx → insert `admin_audit_log` (audit failure does not roll back downstream)
+
+## 5. Admin audit actions (§5.7.2)
+
+| Route | action |
+|---|---|
+| `POST /v1/admin/pg` | `PG_CREATE` |
+| `PUT /v1/admin/pg/:pgId` | `PG_UPDATE` |
+| `DELETE /v1/admin/pg/:pgId` | `PG_SOFT_DELETE` |
+| `PATCH /v1/admin/pg/:pgId/rooms` | `PG_ROOMS_UPDATE` |
+
+## 6. Environment variables
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `PORT` | No | `8080` | HTTP listen port |
+| `DATABASE_URL` | Yes | — | PostgreSQL `auth` DB |
+| `DATABASE_URL_DIRECT` | No | — | Direct RDS for migrations/bootstrap |
+| `REDIS_URL` | Yes | `redis://localhost:6379` | OTP, limits, blacklist |
+| `INTERNAL_SERVICE_KEY` | Yes | — | S2S shared secret |
+| `JWT_SECRET` | Yes | — | ≥ 32 bytes |
+| `OTP_HMAC_SECRET` | Yes | — | ≥ 32 bytes |
+| `USER_SERVICE_URL` | No | `http://localhost:8082` | User Service |
+| `MEDIA_SERVICE_URL` | No | `http://localhost:8083` | Media Service |
+| `PG_SERVICE_URL` | No | `http://localhost:8084` | PG Service |
+| `SMS_PROVIDER` | No | `mock` | `mock` \| `gupshup` \| `msg91` \| `twilio` |
+| `CAPTCHA_PROVIDER` | No | `mock` | `mock` \| `turnstile` |
+| `SMS_HOURLY_CAP` / `SMS_DAILY_CAP` | No | 2000 / 20000 | Global SMS budget |
+| `TRUST_PROXY_HOPS` | No | `0` | ALB trust in prod (`1`) |
+| `LOG_LEVEL` | No | `info` | Pino level |
+
+Dev: `SMS_PROVIDER=mock` logs OTP; `CAPTCHA_PROVIDER=mock` accepts token `test-pass`.
+
+## 7. Source layout (`src/`)
+
+```
+src/
+├── main.ts                 # Fastify trustProxy, CORS, multipart
+├── app.module.ts
+├── common/
+│   ├── client-ip.ts
+│   ├── config/env.schema.ts
+│   ├── constants.ts, error-codes.ts
+│   ├── http-exception.filter.ts, metrics.interceptor.ts
+│   ├── phone.util.ts, public.decorator.ts
+├── redis/redis.module.ts
+├── auth/
+│   ├── auth.controller.ts, auth.service.ts
+│   ├── jwt.service.ts, otp (via auth.service)
+│   ├── refresh-session.service.ts
+│   ├── captcha/, sms/
+│   └── dto/
+├── proxy/
+│   ├── proxy.controller.ts, proxy.service.ts
+│   ├── route-config.ts, jwt-auth.guard.ts
+│   └── strip-headers.middleware.ts
+├── admin-audit/admin-audit.service.ts
+├── prisma/prisma.module.ts
+└── health/health.controller.ts   # Postgres + Redis required on /health/ready
+```
+
+## 8. Health, metrics, logging
+
+| Endpoint | Check |
+|---|---|
+| `GET /health/ready` | PostgreSQL + Redis (both required) |
+| `GET /metrics` | Prometheus |
+
+Metrics: `otp_send_total`, `captcha_verify_total`, `sms_global_budget_blocked_total`, `redis_operation_errors_total`, `admin_audit_writes_total`, `admin_audit_write_failures_total`, `refresh_token_reuse_detected_total`, `http_request_duration_seconds`.
+
+## 9. Tests (§16.2 subset)
+
+`test/auth.e2e.spec.ts` — 21 cases against real Postgres (`:5432`) and Redis (`:6379`); downstream **nock**:
+
+- OTP send/verify, anti-enumeration, lockout, refresh rotation/reuse
+- Logout phone mismatch, JWT blacklist
+- Sessions list
+- Proxy: 401/403, header injection/strip, phone search rewrite, admin audit on 2xx/skip on 4xx
+- Health readiness
+
+## 10. OpenAPI (`/docs`)
+
+- **Public Swagger UI**: `GET /docs` — aggregated client-facing API documentation
+- **OpenAPI JSON**: `GET /docs-json` — OpenAPI 3.1 spec (auth + proxied routes)
+- Auth generates its local spec from `AuthModule` controllers/DTOs (`@nestjs/swagger`)
+- At startup, Auth fetches `GET /docs-json` from User (:8082), Media (:8083), and PG (:8084) using `X-Internal-Service-Key`, merges paths/schemas/tags, filters `/internal/*` and health/metrics paths, and applies `bearer` security to proxied operations
+- If a downstream service is unavailable, Auth logs a warning and publishes auth-only paths (does not block startup)
+- `ProxyController` is excluded from the Auth-local scan (`@ApiExcludeController`); proxied routes come from downstream specs only
+- Internal services expose JSON-only `GET /docs-json` (no Swagger UI on :8082–8084)
+
+## 11. Run locally
+
+```bash
+cd backend && pnpm infra:up
+# Start internal services (:8082–8084) in separate terminals or via turbo dev
+
+cd auth && cp .env.example .env   # set JWT_SECRET, OTP_HMAC_SECRET
+pnpm install && pnpm exec prisma migrate deploy
+pnpm dev    # :8080 — sole public entry point
+
+curl -X POST http://localhost:8080/v1/auth/otp/send \
+  -H "Content-Type: application/json" \
+  -d '{"phoneNumber":"9876543210","intent":"SIGNUP","captchaToken":"test-pass"}'
+
+pnpm test
+pnpm bootstrap-admin -- --phone 9876543210   # after user signs up
+
+# OpenAPI (requires users/media/pg running for full aggregation)
+open http://localhost:8080/docs
+curl -s http://localhost:8080/docs-json | head
+```
+
+## Change Log
+
+| Version | Date | Notes |
+|---|---|---|
+| 1.1 | 2026-06-30 | Phase 6 — OpenAPI aggregation at `/docs`, downstream merge from `/docs-json` |
+| 1.0 | 2026-06-30 | Initial sub-doc — Phase 5 Auth Service |

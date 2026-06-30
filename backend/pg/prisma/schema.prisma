@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoomType {
+  SINGLE
+  DOUBLE
+  TRIPLE
+
+  @@map("room_type")
+}
+
+enum PgIdempotencyStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+
+  @@map("pg_idempotency_status")
+}
+
+model City {
+  cityId    Int     @id @default(autoincrement()) @map("city_id") @db.SmallInt
+  name      String  @db.VarChar(100)
+  slug      String  @unique @db.VarChar(100)
+  isActive  Boolean @default(true) @map("is_active")
+  sortOrder Int     @default(0) @map("sort_order") @db.SmallInt
+
+  pgs Pg[]
+
+  @@unique([name])
+  @@map("cities")
+}
+
+model Amenity {
+  amenityId Int     @id @default(autoincrement()) @map("amenity_id") @db.SmallInt
+  name      String  @db.VarChar(50)
+  slug      String  @unique @db.VarChar(50)
+  isActive  Boolean @default(true) @map("is_active")
+  sortOrder Int     @default(0) @map("sort_order") @db.SmallInt
+
+  pgAmenities PgAmenity[]
+
+  @@unique([name])
+  @@map("amenities")
+}
+
+model Pg {
+  pgId          String   @id @default(uuid()) @map("pg_id") @db.Uuid
+  pgName        String   @map("pg_name") @db.VarChar(200)
+  pgDescription String?  @map("pg_description")
+  address       String   @db.VarChar(500)
+  cityId        Int      @map("city_id") @db.SmallInt
+  latitude      Float?   @db.DoublePrecision
+  longitude     Float?   @db.DoublePrecision
+  contactName   String   @map("contact_name") @db.VarChar(100)
+  contactPhone  String   @map("contact_phone") @db.VarChar(15)
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  city          City           @relation(fields: [cityId], references: [cityId])
+  rooms         PgRoom[]
+  media         PgMedia[]
+  amenities     PgAmenity[]
+  idempotencyKeys PgIdempotencyKey[]
+
+  @@index([cityId], map: "idx_pg_city_id")
+  @@index([createdAt(sort: Desc)], map: "idx_pg_created_at")
+  @@map("pg")
+}
+
+model PgMedia {
+  id        String   @id @default(uuid()) @db.Uuid
+  pgId      String   @map("pg_id") @db.Uuid
+  mediaId   String   @map("media_id") @db.Uuid
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  pg Pg @relation(fields: [pgId], references: [pgId], onDelete: Cascade)
+
+  @@unique([pgId, mediaId], map: "uq_pg_media")
+  @@index([pgId], map: "idx_pg_media_pg_id")
+  @@map("pg_media")
+}
+
+model PgAmenity {
+  id        String @id @default(uuid()) @db.Uuid
+  pgId      String @map("pg_id") @db.Uuid
+  amenityId Int    @map("amenity_id") @db.SmallInt
+
+  pg      Pg      @relation(fields: [pgId], references: [pgId], onDelete: Cascade)
+  amenity Amenity @relation(fields: [amenityId], references: [amenityId])
+
+  @@unique([pgId, amenityId], map: "uq_pg_amenity")
+  @@index([pgId], map: "idx_pg_amenities_pg_id")
+  @@index([amenityId], map: "idx_pg_amenities_amenity_id")
+  @@map("pg_amenities")
+}
+
+model PgRoom {
+  roomId          String   @id @default(uuid()) @map("room_id") @db.Uuid
+  pgId            String   @map("pg_id") @db.Uuid
+  roomType        RoomType @map("room_type")
+  totalRooms      Int      @map("total_rooms")
+  availableRooms  Int      @map("available_rooms")
+  monthlyRent     Decimal  @map("monthly_rent") @db.Decimal(10, 2)
+
+  pg Pg @relation(fields: [pgId], references: [pgId], onDelete: Cascade)
+
+  @@unique([pgId, roomType], map: "uq_pg_room_type")
+  @@index([pgId], map: "idx_pg_rooms_pg_id")
+  @@map("pg_rooms")
+}
+
+model PgIdempotencyKey {
+  userId             String              @map("user_id") @db.Uuid
+  idempotencyKey     String              @map("idempotency_key") @db.VarChar(128)
+  requestFingerprint String              @map("request_fingerprint") @db.Char(64)
+  status             PgIdempotencyStatus @default(PROCESSING)
+  pgId               String?             @map("pg_id") @db.Uuid
+  httpStatus         Int?                @map("http_status") @db.SmallInt
+  responseBody       Json?               @map("response_body")
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt        DateTime?           @map("completed_at") @db.Timestamptz(6)
+
+  pg Pg? @relation(fields: [pgId], references: [pgId])
+
+  @@id([userId, idempotencyKey])
+  @@index([createdAt], map: "idx_pg_idempotency_created")
+  @@index([pgId], map: "idx_pg_idempotency_pg_id")
+  @@map("pg_idempotency_keys")
+}

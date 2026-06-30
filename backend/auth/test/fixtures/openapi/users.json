@@ -1,0 +1,26 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "FindMyPG User API", "version": "1.0" },
+  "paths": {
+    "/v1/users/me": {
+      "get": {
+        "operationId": "UsersController_getMe",
+        "tags": ["users"],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/v1/admin/users": {
+      "get": {
+        "operationId": "AdminUsersController_listUsers",
+        "tags": ["admin-users"],
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "UserResponseDto": { "type": "object" }
+    }
+  },
+  "tags": [{ "name": "users" }]
+}

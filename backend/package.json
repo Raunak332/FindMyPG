@@ -1,0 +1,24 @@
+{
+  "name": "findmypg-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FindMyPG V1 backend monorepo (dev-only root). Each service under auth/, users/, media/, pg/ is fully self-contained and independently deployable.",
+  "packageManager": "pnpm@9.12.3",
+  "engines": {
+    "node": ">=20 <21",
+    "pnpm": ">=9"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "dev": "turbo run dev",
+    "prisma:migrate": "turbo run prisma:migrate",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "infra:reset": "docker compose down -v"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.6"
+  }
+}
