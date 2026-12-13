@@ -20,9 +20,9 @@ export const STALE_TIMES = {
 
 export const PG_SORT_OPTIONS = [
   { label: 'Newest', value: 'createdAt,desc' },
+  { label: 'Price: low to high', value: 'startingRent,asc' },
+  { label: 'Price: high to low', value: 'startingRent,desc' },
   { label: 'Oldest', value: 'createdAt,asc' },
-  { label: 'Rent: Low', value: 'startingRent,asc' },
-  { label: 'Rent: High', value: 'startingRent,desc' },
 ] as const;
 
 export const DEFAULT_PG_SORT = 'createdAt,desc';

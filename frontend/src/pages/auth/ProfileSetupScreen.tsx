@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { Image } from 'expo-image';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Toast from 'react-native-toast-message';
 import { usersApi } from '@/api/users.api';
@@ -12,7 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { generateIdempotencyKey } from '@/utils';
 import { profileSetupSchema } from '@/utils/validation';
-import { colors, spacing, typography } from '@/styles/theme';
+import { PhotoPicker } from '@/components/ui/PhotoPicker';
+import { AuthLayout } from '@/components/layout/AuthLayout';
 import type { ProfileStackParamList } from '@/navigation/types';
 import type { RootStackParamList } from '@/navigation/types';
 import type { NavigationProp } from '@react-navigation/native';
@@ -69,6 +67,7 @@ export function ProfileSetupScreen({ navigation }: Props) {
       setErrors(fieldErrors);
       return;
     }
+    setErrors({});
     setSubmitting(true);
     try {
       await usersApi.createUser({
@@ -91,63 +90,56 @@ export function ProfileSetupScreen({ navigation }: Props) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        <Text style={styles.title}>Complete your profile</Text>
-        <Text style={styles.subtitle}>Help us know you better</Text>
-
-        <Pressable onPress={pickPhoto} style={styles.avatarBtn} accessibilityLabel="Add profile photo">
-          {photoUri ? (
-            <Image source={{ uri: photoUri }} style={styles.avatar} />
-          ) : (
-            <View style={styles.avatarPlaceholder}>
-              <Text style={styles.cameraIcon}>📷</Text>
-            </View>
-          )}
-          {uploading && <ActivityIndicator style={styles.uploadOverlay} color={colors.primary} />}
-        </Pressable>
-
-        <Input
-          label="Full Name"
-          value={fullName}
-          onChangeText={setFullName}
-          placeholder="Enter your full name"
-          error={errors.fullName}
+    <AuthLayout
+      step={{ current: 3, total: 3 }}
+      title="Tell us about yourself"
+      subtitle="Just the basics to set up your account. You can change these anytime."
+      footer={
+        <Button
+          title="Finish setup"
+          size="lg"
+          onPress={handleSubmit}
+          loading={submitting}
+          disabled={uploading}
         />
-        <Input
-          label="Age"
-          value={age}
-          onChangeText={(v) => {
-            if (v === '' || (/^\d+$/.test(v) && parseInt(v, 10) <= 100)) setAge(v);
-          }}
-          placeholder="Enter your age (16-100)"
-          keyboardType="number-pad"
-          error={errors.age}
-        />
-
-        <Button title="Continue" onPress={handleSubmit} loading={submitting} />
-      </View>
-    </SafeAreaView>
+      }
+    >
+      <PhotoPicker
+        uri={photoUri}
+        uploading={uploading}
+        onPick={pickPhoto}
+        onRemove={() => {
+          setPhotoUri(null);
+          setMediaId(null);
+        }}
+      />
+      <Input
+        label="Full name"
+        value={fullName}
+        onChangeText={(v) => {
+          setFullName(v);
+          if (errors.fullName) setErrors((e) => ({ ...e, fullName: '' }));
+        }}
+        placeholder="As you'd like to be addressed"
+        autoComplete="name"
+        textContentType="name"
+        autoCapitalize="words"
+        maxLength={100}
+        error={errors.fullName || undefined}
+      />
+      <Input
+        label="Age"
+        value={age}
+        onChangeText={(v) => {
+          if (v === '' || (/^\d+$/.test(v) && parseInt(v, 10) <= 100)) setAge(v);
+          if (errors.age) setErrors((e) => ({ ...e, age: '' }));
+        }}
+        placeholder="16 – 100"
+        keyboardType="number-pad"
+        maxLength={3}
+        error={errors.age || undefined}
+        hint="You must be 16 or older to use FindMyPG."
+      />
+    </AuthLayout>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.white },
-  content: { flex: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.xl },
-  title: { ...typography.title, color: colors.text, marginBottom: 8 },
-  subtitle: { ...typography.body, color: colors.textSecondary, marginBottom: spacing.xl },
-  avatarBtn: { alignSelf: 'center', marginBottom: spacing.xl },
-  avatar: { width: 96, height: 96, borderRadius: 48 },
-  avatarPlaceholder: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: colors.surfaceVariant,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: colors.border,
-  },
-  cameraIcon: { fontSize: 32 },
-  uploadOverlay: { position: 'absolute', alignSelf: 'center', top: 36 },
-});

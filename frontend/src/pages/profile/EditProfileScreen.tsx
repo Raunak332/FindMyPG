@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Image } from 'expo-image';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -15,7 +13,10 @@ import { useAuthStore } from '@/store';
 import { QUERY_KEYS } from '@/constants/query';
 import { generateIdempotencyKey } from '@/utils';
 import { editProfileSchema } from '@/utils/validation';
-import { colors, spacing, typography } from '@/styles/theme';
+import { PhotoPicker } from '@/components/ui/PhotoPicker';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { ScreenContainer, ScreenHeader } from '@/components/layout/ScreenContainer';
+import { layout, space, useResponsive } from '@/styles/theme';
 import type { AccountStackParamList } from '@/navigation/types';
 
 type Props = NativeStackScreenProps<AccountStackParamList, 'EditProfile'>;
@@ -29,6 +30,7 @@ export function EditProfileScreen({ navigation }: Props) {
   const [mediaId, setMediaId] = useState<string | null | undefined>(undefined);
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { gutter } = useResponsive();
 
   const { isLoading } = useQuery({
     queryKey: QUERY_KEYS.usersMe,
@@ -95,57 +97,70 @@ export function EditProfileScreen({ navigation }: Props) {
     setMediaId(null);
   };
 
-  if (isLoading) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
-      </View>
-    );
-  }
+  const save = () => {
+    const parsed = editProfileSchema.safeParse({ fullName: fullName.trim(), age: parseInt(age, 10) });
+    if (!parsed.success) {
+      const fieldErrors: Record<string, string> = {};
+      parsed.error.errors.forEach((e) => {
+        if (e.path[0]) fieldErrors[String(e.path[0])] = e.message;
+      });
+      setErrors(fieldErrors);
+      return;
+    }
+    setErrors({});
+    mutation.mutate();
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </Pressable>
-        <Text style={styles.title}>Edit Profile</Text>
-        <View style={{ width: 24 }} />
-      </View>
-      <View style={styles.content}>
-        <Pressable onPress={pickPhoto} style={styles.avatarBtn}>
-          {photoUri ? (
-            <Image source={{ uri: photoUri }} style={styles.avatar} />
-          ) : (
-            <View style={styles.avatarPlaceholder}>
-              <Text>📷</Text>
-            </View>
-          )}
-          {uploading && <ActivityIndicator style={styles.overlay} />}
-        </Pressable>
-        {photoUri && (
-          <Pressable onPress={clearPhoto}>
-            <Text style={styles.removePhoto}>Remove photo</Text>
-          </Pressable>
-        )}
-        <Input label="Full Name" value={fullName} onChangeText={setFullName} error={errors.fullName} />
-        <Input label="Age" value={age} onChangeText={setAge} keyboardType="number-pad" error={errors.age} />
-        <Button title="Save" onPress={() => mutation.mutate()} loading={mutation.isPending} />
-      </View>
-    </SafeAreaView>
+    <ScreenContainer>
+      <ScreenHeader title="Edit profile" onBack={() => navigation.goBack()} bordered />
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]} keyboardShouldPersistTaps="handled">
+          <View style={styles.inner}>
+            {isLoading ? (
+              <View style={styles.loading}>
+                <Skeleton width={88} height={88} radius={44} />
+                <Skeleton height={52} />
+                <Skeleton height={52} />
+              </View>
+            ) : (
+              <>
+                <PhotoPicker uri={photoUri} uploading={uploading} onPick={pickPhoto} onRemove={clearPhoto} />
+                <Input
+                  label="Full name"
+                  value={fullName}
+                  onChangeText={(v) => {
+                    setFullName(v);
+                    if (errors.fullName) setErrors((e) => ({ ...e, fullName: '' }));
+                  }}
+                  autoCapitalize="words"
+                  maxLength={100}
+                  error={errors.fullName || undefined}
+                />
+                <Input
+                  label="Age"
+                  value={age}
+                  onChangeText={(v) => {
+                    if (v === '' || /^\d+$/.test(v)) setAge(v);
+                    if (errors.age) setErrors((e) => ({ ...e, age: '' }));
+                  }}
+                  keyboardType="number-pad"
+                  maxLength={3}
+                  error={errors.age || undefined}
+                />
+                <Button title="Save changes" size="lg" onPress={save} loading={mutation.isPending} disabled={uploading} />
+              </>
+            )}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.white },
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
-  back: { fontSize: 24 },
-  title: { ...typography.title, fontSize: 18 },
-  content: { padding: spacing.lg },
-  avatarBtn: { alignSelf: 'center', marginBottom: spacing.sm },
-  avatar: { width: 96, height: 96, borderRadius: 48 },
-  avatarPlaceholder: { width: 96, height: 96, borderRadius: 48, backgroundColor: colors.surfaceVariant, alignItems: 'center', justifyContent: 'center' },
-  overlay: { position: 'absolute', top: 36, alignSelf: 'center' },
-  removePhoto: { color: colors.error, textAlign: 'center', marginBottom: spacing.md },
+  flex: { flex: 1 },
+  content: { paddingTop: space[6], paddingBottom: space[12] },
+  inner: { width: '100%', maxWidth: layout.maxFormWidth, alignSelf: 'center' },
+  loading: { gap: space[5] },
 });

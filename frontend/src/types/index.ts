@@ -32,6 +32,12 @@ export interface Amenity {
   slug: string;
 }
 
+/** Amenity as embedded in PG responses. */
+export interface PgAmenityItem {
+  amenityId: number;
+  name: string;
+}
+
 export interface PgListItem {
   pgId: string;
   pgName: string;
@@ -40,11 +46,12 @@ export interface PgListItem {
   address: string;
   thumbnailUrl?: string | null;
   startingRent: number;
-  amenities: string[];
+  amenities: PgAmenityItem[];
   hasAvailability: boolean;
 }
 
 export interface PgRoom {
+  roomId?: string;
   roomType: RoomType;
   totalRooms: number;
   availableRooms: number;
@@ -57,7 +64,16 @@ export interface PgImage {
   sortOrder: number;
 }
 
-export interface PgDetail extends PgListItem {
+/** GET /v1/pgs/{id}. Note: no startingRent/hasAvailability/thumbnailUrl; derive them from rooms/images. */
+export interface PgDetail {
+  pgId: string;
+  pgName: string;
+  cityId: number;
+  cityName: string;
+  address: string;
+  amenities: PgAmenityItem[];
+  createdAt?: string;
+  updatedAt?: string;
   pgDescription?: string | null;
   contactName: string;
   contactPhone: string;
