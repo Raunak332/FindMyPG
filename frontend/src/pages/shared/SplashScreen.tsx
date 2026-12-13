@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet } from 'react-native';
+import { BrandMark } from '@/components/layout/BrandMark';
+import { useLightStatusBar } from '@/hooks/useStatusBarStyle';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { tokenStorage } from '@/services/tokenStorage';
@@ -14,6 +16,7 @@ import { env } from '@/constants/env';
 type Props = NativeStackScreenProps<RootStackParamList, 'Splash'>;
 
 export function SplashScreen({ navigation }: Props) {
+  useLightStatusBar();
   useEffect(() => {
     let mounted = true;
 
@@ -101,10 +104,8 @@ export function SplashScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.container} accessibilityLabel="FindMyPG loading">
-      <View style={styles.logo}>
-        <Text style={styles.logoText}>FindMyPG</Text>
-      </View>
-      <ActivityIndicator size="large" color={colors.white} style={styles.loader} />
+      <BrandMark size={56} variant="light" />
+      <ActivityIndicator color="rgba(255,255,255,0.7)" style={styles.loader} />
     </SafeAreaView>
   );
 }
@@ -112,19 +113,9 @@ export function SplashScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.primaryDeep,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logo: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 24,
-  },
-  logoText: { fontSize: 14, fontWeight: '700', color: colors.primary },
-  loader: { marginTop: 16 },
+  loader: { position: 'absolute', bottom: 64 },
 });

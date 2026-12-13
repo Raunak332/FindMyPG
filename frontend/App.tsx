@@ -10,6 +10,19 @@ import { RootNavigator } from '@/navigation/RootNavigator';
 import { OfflineBanner } from '@/components/layout/OfflineBanner';
 import { useNetworkStore } from '@/store';
 import { StyleSheet } from 'react-native';
+import * as ExpoSplashScreen from 'expo-splash-screen';
+import {
+  useFonts,
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans';
+import { toastConfig } from '@/components/ui/Toast';
+
+// Keep the native splash up until the brand typeface is ready, so text never re-flows.
+void ExpoSplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,16 +42,31 @@ function NetworkListener() {
 }
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+  const ready = fontsLoaded || !!fontError;
+
+  useEffect(() => {
+    if (ready) void ExpoSplashScreen.hideAsync().catch(() => undefined);
+  }, [ready]);
+
+  if (!ready) return null;
+
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <BottomSheetModalProvider>
             <NetworkListener />
-            <OfflineBanner />
             <RootNavigator />
-            <StatusBar style="auto" />
-            <Toast />
+            <OfflineBanner />
+            <StatusBar style="dark" />
+            <Toast config={toastConfig} topOffset={56} />
           </BottomSheetModalProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

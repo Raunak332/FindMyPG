@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Toast from 'react-native-toast-message';
 import { authApi } from '@/api/auth.api';
@@ -11,8 +10,11 @@ import { OTPInput } from '@/components/ui/OTPInput';
 import { TurnstileWebView } from '@/components/ui/TurnstileWebView';
 import { tokenStorage } from '@/services/tokenStorage';
 import { useAuthStore } from '@/store';
-import { maskPhone } from '@/utils';
-import { colors, spacing, typography } from '@/styles/theme';
+import { Text } from '@/components/ui/Text';
+import { Icon } from '@/components/ui/Icon';
+import { focusRing, webCursor, type InteractionState } from '@/components/ui/interaction';
+import { AuthLayout } from '@/components/layout/AuthLayout';
+import { colors, radius, space } from '@/styles/theme';
 import type { AuthStackParamList } from '@/navigation/types';
 import type { RootStackParamList } from '@/navigation/types';
 import type { NavigationProp } from '@react-navigation/native';
@@ -30,6 +32,9 @@ export function OtpVerifyScreen({ navigation, route }: Props) {
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string>();
   const [turnstileKey, setTurnstileKey] = useState(0);
+  const lastAutoSubmitted = useRef<string | null>(null);
+  const displayPhone = `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`;
+  const isSignup = intent === 'SIGNUP';
 
   useEffect(() => {
     if (timer <= 0) return;
@@ -130,69 +135,136 @@ export function OtpVerifyScreen({ navigation, route }: Props) {
     }
   };
 
+  // Submit automatically once all six digits are entered (once per distinct code).
+  useEffect(() => {
+    const code = otp.join('');
+    if (otpSent && code.length === 6 && !verifying && lastAutoSubmitted.current !== code) {
+      lastAutoSubmitted.current = code;
+      void verifyOtp();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [otp, otpSent]);
+
+  const changeNumber = (
+    <Pressable
+      accessibilityRole="button"
+      hitSlop={8}
+      onPress={() => navigation.goBack()}
+      style={(s) => [webCursor, focusRing(s as InteractionState)]}
+    >
+      <Text variant="bodyStrong" tone="primary">
+        Change
+      </Text>
+    </Pressable>
+  );
+
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} hitSlop={12}>
-          <Text style={styles.back}>←</Text>
-        </Pressable>
-      </View>
-      <View style={styles.content}>
-        <Text style={styles.title}>Verify your number</Text>
-        <Text style={styles.subtitle}>OTP sent to +91 {maskPhone(phone)}</Text>
-
-        <TurnstileWebView
-          resetKey={turnstileKey}
-          onToken={setCaptchaToken}
-          onError={() => setCaptchaToken(null)}
-        />
-
-        {!otpSent ? (
-          <Button
-            title="Send OTP"
-            onPress={sendOtp}
-            loading={sending}
-            disabled={!captchaToken}
-            style={styles.sendBtn}
-          />
+    <AuthLayout
+      onBack={() => navigation.goBack()}
+      step={{ current: 2, total: isSignup ? 3 : 2 }}
+      title={otpSent ? 'Enter the 6-digit code' : 'Verify your number'}
+      subtitle={
+        <View style={styles.subtitleRow}>
+          <Text variant="body" tone="secondary">
+            {otpSent ? 'Sent by SMS to ' : 'We’ll text a code to '}
+            <Text variant="bodyStrong">{displayPhone}</Text>
+          </Text>
+          {changeNumber}
+        </View>
+      }
+      footer={
+        !otpSent ? (
+          <Button title="Send code" size="lg" onPress={sendOtp} loading={sending} disabled={!captchaToken} />
         ) : (
-          <>
-            <Text style={styles.label}>Enter OTP</Text>
-            <OTPInput value={otp} onChange={setOtp} disabled={verifying} />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-            <View style={styles.resend}>
-              {timer > 0 ? (
-                <Text style={styles.timer}>Resend OTP in {timer}s</Text>
-              ) : (
-                <Pressable onPress={sendOtp}>
-                  <Text style={styles.resendLink}>Resend OTP</Text>
-                </Pressable>
-              )}
+          <Button
+            title="Verify and continue"
+            size="lg"
+            onPress={verifyOtp}
+            loading={verifying}
+            disabled={otp.some((d) => !d)}
+          />
+        )
+      }
+    >
+      {!otpSent ? (
+        <View style={styles.captcha}>
+          <View style={styles.captchaHead}>
+            <Icon name="shield" size={16} color={colors.textSecondary} />
+            <Text variant="smallStrong" tone="secondary">
+              Quick security check
+            </Text>
+          </View>
+          <TurnstileWebView
+            resetKey={turnstileKey}
+            onToken={setCaptchaToken}
+            onError={() => setCaptchaToken(null)}
+          />
+          {error ? (
+            <View style={styles.errorRow} accessibilityLiveRegion="polite">
+              <Icon name="alert-circle" size={14} color={colors.danger} />
+              <Text variant="small" tone="danger" style={styles.flex}>
+                {error}
+              </Text>
             </View>
-            <Button
-              title="Verify"
-              onPress={verifyOtp}
-              loading={verifying}
-              disabled={otp.some((d) => !d)}
-            />
-          </>
-        )}
-      </View>
-    </SafeAreaView>
+          ) : null}
+        </View>
+      ) : (
+        <View>
+          <OTPInput
+            value={otp}
+            onChange={(v) => {
+              setOtp(v);
+              if (error) setError(undefined);
+            }}
+            disabled={verifying}
+            error={!!error}
+          />
+          {error ? (
+            <View style={styles.errorRow} accessibilityLiveRegion="polite">
+              <Icon name="alert-circle" size={14} color={colors.danger} />
+              <Text variant="small" tone="danger" style={styles.flex}>
+                {error}
+              </Text>
+            </View>
+          ) : null}
+          <View style={styles.resend}>
+            {timer > 0 ? (
+              <Text variant="small" tone="secondary">
+                Didn’t get it? Resend in 0:{String(timer).padStart(2, '0')}
+              </Text>
+            ) : (
+              <Pressable
+                onPress={sendOtp}
+                disabled={sending}
+                accessibilityRole="button"
+                style={(s) => [styles.resendBtn, webCursor, focusRing(s as InteractionState)]}
+              >
+                <Icon name="rotate-cw" size={14} color={colors.primary} />
+                <Text variant="smallStrong" tone="primary">
+                  {sending ? 'Sending…' : 'Resend code'}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      )}
+    </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.white },
-  header: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  back: { fontSize: 24, color: colors.text },
-  content: { flex: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
-  title: { ...typography.title, color: colors.text, marginBottom: 8 },
-  subtitle: { ...typography.body, color: colors.textSecondary, marginBottom: spacing.lg },
-  sendBtn: { marginTop: spacing.lg },
-  label: { ...typography.label, color: colors.text, marginTop: spacing.lg, marginBottom: 12 },
-  error: { color: colors.error, marginTop: 8, fontSize: 14 },
-  resend: { alignItems: 'center', marginVertical: spacing.lg },
-  timer: { color: colors.textSecondary, fontSize: 14 },
-  resendLink: { color: colors.primary, fontWeight: '600', fontSize: 14 },
+  flex: { flex: 1 },
+  subtitleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[2] },
+  captcha: {
+    gap: space[3],
+    padding: space[4],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+  },
+  captchaHead: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: space[1.5], marginTop: space[3] },
+  resend: { marginTop: space[6] },
+  resendBtn: { flexDirection: 'row', alignItems: 'center', gap: space[1.5], alignSelf: 'flex-start' },
 });

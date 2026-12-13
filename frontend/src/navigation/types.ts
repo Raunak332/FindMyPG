@@ -17,7 +17,16 @@ export type BrowseStackParamList = {
 };
 
 export type SearchStackParamList = {
-  SearchHome: { cityId?: number } | undefined;
+  SearchHome:
+    | {
+        cityId?: number;
+        availability?: 'AVAILABLE';
+        /** Opens the filter sheet on arrival (e.g. from the home search bar). */
+        openFilters?: boolean;
+        /** Changes on every navigation so the screen re-applies params. */
+        requestId?: number;
+      }
+    | undefined;
   PgDetail: { pgId: string };
   ImageGallery: { images: { url: string; mediaId: string }[]; initialIndex: number };
 };

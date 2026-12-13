@@ -1,16 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Toast from 'react-native-toast-message';
-import {
-  Alert,
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
-import { Image } from 'expo-image';
+import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -20,7 +10,14 @@ import { getApiError } from '@/api/client';
 import { tokenStorage } from '@/services/tokenStorage';
 import { useAuthStore } from '@/store';
 import { QUERY_KEYS } from '@/constants/query';
-import { colors, spacing, typography } from '@/styles/theme';
+import { Text } from '@/components/ui/Text';
+import { Avatar } from '@/components/ui/Avatar';
+import { Button } from '@/components/ui/Button';
+import { ListGroup, ListRow } from '@/components/ui/ListRow';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { ScreenContainer, ScreenHeader } from '@/components/layout/ScreenContainer';
+import { formatPhoneDisplay } from '@/utils';
+import { colors, layout, radius, space, useResponsive } from '@/styles/theme';
 import type { AccountStackParamList } from '@/navigation/types';
 import type { RootStackParamList } from '@/navigation/types';
 import type { NavigationProp } from '@react-navigation/native';
@@ -35,7 +32,8 @@ export function AccountScreen({ navigation }: Props) {
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const { data: profile } = useQuery({
+  const { gutter } = useResponsive();
+  const { data: profile, isLoading: profileLoading } = useQuery({
     queryKey: QUERY_KEYS.usersMe,
     queryFn: async () => (await usersApi.getMe()).data,
   });
@@ -130,93 +128,121 @@ export function AccountScreen({ navigation }: Props) {
   };
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Account</Text>
-      </View>
-
-      <View style={styles.profileCard}>
-        {profile?.profilePhotoUrl ? (
-          <Image source={{ uri: profile.profilePhotoUrl }} style={styles.avatar} />
-        ) : (
-          <View style={styles.avatarPlaceholder}>
-            <Text style={styles.avatarIcon}>👤</Text>
+    <ScreenContainer backgroundColor={colors.surfaceSubtle}>
+      <ScreenHeader title="Profile" large />
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingHorizontal: gutter }]}>
+        <View style={styles.inner}>
+          <View style={styles.profileCard}>
+            {profileLoading ? (
+              <View style={styles.profileRow}>
+                <Skeleton width={64} height={64} radius={32} />
+                <View style={styles.flexGap}>
+                  <Skeleton width="60%" height={18} />
+                  <Skeleton width="40%" height={14} />
+                </View>
+              </View>
+            ) : (
+              <View style={styles.profileRow}>
+                <Avatar name={profile?.fullName} uri={profile?.profilePhotoUrl} size={64} />
+                <View style={styles.flexGap}>
+                  <Text variant="h2" numberOfLines={1}>
+                    {profile?.fullName ?? 'Your profile'}
+                  </Text>
+                  <Text variant="small" tone="secondary">
+                    {[phone ? formatPhoneDisplay(phone.startsWith('+') ? phone : `+91${phone}`) : null, profile?.age ? `${profile.age} yrs` : null]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                </View>
+              </View>
+            )}
+            <Button
+              title="Edit profile"
+              variant="outline"
+              leftIcon="edit-2"
+              size="sm"
+              onPress={() => navigation.navigate('EditProfile')}
+              style={styles.editBtn}
+            />
           </View>
-        )}
-        <View style={styles.profileInfo}>
-          <Text style={styles.name}>{profile?.fullName ?? '—'}</Text>
-          <Text style={styles.age}>{profile?.age ? `${profile.age} years` : ''}</Text>
+
+          <ListGroup title="Security">
+            {biometricAvailable ? (
+              <ListRow
+                icon="smartphone"
+                title="Biometric unlock"
+                subtitle="Open the app with fingerprint or face"
+                trailing={
+                  <Switch
+                    value={biometricEnabled}
+                    onValueChange={toggleBiometric}
+                    trackColor={{ true: colors.primary, false: colors.borderStrong }}
+                    thumbColor={colors.white}
+                    accessibilityLabel="Biometric unlock"
+                  />
+                }
+              />
+            ) : null}
+            <ListRow
+              icon="monitor"
+              title="Devices & sessions"
+              subtitle="See where you're logged in"
+              onPress={() => navigation.navigate('Sessions')}
+            />
+          </ListGroup>
+
+          <ListGroup title="About">
+            <ListRow icon="shield" title="Privacy Policy" external onPress={() => void Linking.openURL('https://findmypg.com/privacy')} />
+            <ListRow icon="file-text" title="Terms of Service" external onPress={() => void Linking.openURL('https://findmypg.com/terms')} />
+          </ListGroup>
+
+          <ListGroup>
+            <ListRow icon="log-out" title="Log out" onPress={handleLogout} />
+          </ListGroup>
+
+          <View style={styles.danger}>
+            <Text variant="h3">Delete account</Text>
+            <Text variant="small" tone="secondary">
+              Permanently removes your profile, photo and sessions on all devices. This can't be undone.
+            </Text>
+            <Button
+              title={deleting ? 'Deleting…' : 'Delete account'}
+              variant="destructive"
+              size="sm"
+              fullWidth={false}
+              loading={deleting}
+              onPress={handleDeleteAccount}
+              accessibilityLabel="Delete account"
+              style={styles.deleteBtn}
+            />
+          </View>
         </View>
-        <Pressable style={styles.editBtn} onPress={() => navigation.navigate('EditProfile')}>
-          <Text style={styles.editBtnText}>Edit Profile</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.section}>
-        {biometricAvailable && (
-          <View style={styles.row}>
-            <View style={styles.rowText}>
-              <Text style={styles.rowTitle}>Biometric Unlock</Text>
-              <Text style={styles.rowSubtitle}>Use fingerprint or face ID</Text>
-            </View>
-            <Switch value={biometricEnabled} onValueChange={toggleBiometric} trackColor={{ true: colors.primary }} />
-          </View>
-        )}
-        <Pressable style={styles.row} onPress={() => navigation.navigate('Sessions')}>
-          <View style={styles.rowText}>
-            <Text style={styles.rowTitle}>Active Sessions</Text>
-            <Text style={styles.rowSubtitle}>Manage your devices</Text>
-          </View>
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
-        <Pressable style={styles.row} onPress={() => Linking.openURL('https://findmypg.com/privacy')}>
-          <Text style={styles.rowTitle}>Privacy Policy</Text>
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
-        <Pressable style={styles.row} onPress={() => Linking.openURL('https://findmypg.com/terms')}>
-          <Text style={styles.rowTitle}>Terms of Service</Text>
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
-      </View>
-
-      <Pressable style={styles.logoutBtn} onPress={handleLogout}>
-        <Text style={styles.logoutText}>Log Out</Text>
-      </Pressable>
-
-      <Pressable
-        style={styles.deleteBtn}
-        onPress={handleDeleteAccount}
-        disabled={deleting}
-        accessibilityRole="button"
-        accessibilityLabel="Delete account"
-      >
-        <Text style={styles.deleteText}>{deleting ? 'Deleting…' : 'Delete Account'}</Text>
-      </Pressable>
-    </ScrollView>
+      </ScrollView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  header: { backgroundColor: colors.white, padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
-  headerTitle: { ...typography.title, color: colors.text },
-  profileCard: { backgroundColor: colors.white, padding: spacing.md, marginTop: spacing.md, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border },
-  avatar: { width: 80, height: 80, borderRadius: 40, alignSelf: 'center' },
-  avatarPlaceholder: { width: 80, height: 80, borderRadius: 40, backgroundColor: colors.surfaceVariant, alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
-  avatarIcon: { fontSize: 36 },
-  profileInfo: { alignItems: 'center', marginTop: spacing.md },
-  name: { fontSize: 20, fontWeight: '600', color: colors.text },
-  age: { color: colors.textSecondary, marginTop: 4 },
-  editBtn: { marginTop: spacing.md, backgroundColor: colors.surfaceVariant, padding: 12, borderRadius: 10, alignItems: 'center' },
-  editBtnText: { color: colors.text, fontWeight: '500' },
-  section: { backgroundColor: colors.white, marginTop: spacing.md, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
-  rowText: { flex: 1 },
-  rowTitle: { fontSize: 16, color: colors.text },
-  rowSubtitle: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
-  chevron: { fontSize: 20, color: colors.textMuted },
-  logoutBtn: { margin: spacing.md, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.error, padding: 14, borderRadius: 10, alignItems: 'center' },
-  logoutText: { color: colors.error, fontWeight: '600' },
-  deleteBtn: { marginHorizontal: spacing.md, marginBottom: spacing.xl, padding: 14, alignItems: 'center' },
-  deleteText: { color: colors.error, fontSize: 14 },
+  scroll: { paddingTop: space[2], paddingBottom: space[12] },
+  inner: { width: '100%', maxWidth: layout.maxReadableWidth, alignSelf: 'center', gap: space[6] },
+  profileCard: {
+    padding: space[5],
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: space[4],
+  },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
+  flexGap: { flex: 1, gap: space[1] },
+  editBtn: { alignSelf: 'stretch' },
+  danger: {
+    padding: space[5],
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    gap: space[1],
+  },
+  deleteBtn: { alignSelf: 'flex-start', marginTop: space[3] },
 });
