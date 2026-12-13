@@ -9,6 +9,7 @@ import { MetricsInterceptor } from './common/metrics.interceptor';
 import { HealthModule } from './health/health.module';
 import { JwtAuthGuard } from './proxy/jwt-auth.guard';
 import { ProxyModule } from './proxy/proxy.module';
+import { OwnersModule } from './owners/owners.module';
 import { OpenApiModule } from './openapi/openapi.module';
 import { StripHeadersMiddleware } from './proxy/strip-headers.middleware';
 import { PrismaModule } from './prisma/prisma.module';
@@ -34,6 +35,7 @@ import { RedisModule } from './redis/redis.module';
     AuthModule,
     AdminAuditModule,
     AccountModule,
+    OwnersModule,
     ProxyModule,
     OpenApiModule,
   ],

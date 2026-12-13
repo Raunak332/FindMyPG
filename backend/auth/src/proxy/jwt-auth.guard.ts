@@ -11,11 +11,34 @@ import { AUTHORIZATION_HEADER } from '../common/constants';
 import { ErrorCode } from '../common/error-codes';
 import { IS_PUBLIC_KEY } from '../common/public.decorator';
 import { RedisService } from '../redis/redis.module';
-import { AuthJwtService } from '../auth/jwt.service';
+import { AuthJwtService, type VerifiedAccessToken } from '../auth/jwt.service';
+import { PrismaService } from '../prisma/prisma.module';
+
+/** Which kind of access token a path accepts. */
+export type TokenScope = 'owner' | 'customer' | 'either';
+
+/**
+ * Owner-dashboard paths take only owner-audience tokens; every other path
+ * takes only customer/admin tokens. The one shared route is photo upload,
+ * which owners need for listing photos.
+ */
+export function tokenScopeFor(method: string, path: string): TokenScope {
+  if (
+    path === '/v1/owner' ||
+    path.startsWith('/v1/owner/') ||
+    path.startsWith('/v1/owner-auth/')
+  ) {
+    return 'owner';
+  }
+  if (method === 'POST' && path === '/v1/media/upload') {
+    return 'either';
+  }
+  return 'customer';
+}
 
 export interface AuthUser {
   userId: string;
-  role: 'ADMIN' | 'CUSTOMER';
+  role: 'ADMIN' | 'CUSTOMER' | 'OWNER';
   jti: string;
   exp: number;
 }
@@ -30,6 +53,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly jwt: AuthJwtService,
     private readonly redis: RedisService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -61,14 +85,27 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const token = authHeader.slice(7);
-    let payload;
-    try {
-      payload = this.jwt.verifyAccessToken(token);
-    } catch {
+    const scope = tokenScopeFor(request.method, path);
+    const payload = this.verify(token, scope);
+    if (!payload) {
       throw new UnauthorizedException({
         code: ErrorCode.UNAUTHORIZED,
         message: 'Invalid or expired token',
       });
+    }
+
+    if (payload.role === 'OWNER') {
+      // Deactivation by the admin takes effect on the very next request.
+      const owner = await this.prisma.ownerAccount.findUnique({
+        where: { ownerId: payload.userId },
+        select: { isActive: true },
+      });
+      if (!owner?.isActive) {
+        throw new UnauthorizedException({
+          code: ErrorCode.OWNER_INACTIVE,
+          message: 'Owner access has been removed',
+        });
+      }
     }
 
     if (await this.redis.isAccessRevoked(payload.jti, payload.userId)) {
@@ -83,6 +120,26 @@ export class JwtAuthGuard implements CanActivate {
 
     (request as AuthenticatedRequest).user = payload;
     return true;
+  }
+
+  private verify(token: string, scope: TokenScope): VerifiedAccessToken | null {
+    const attempts =
+      scope === 'owner'
+        ? [() => this.jwt.verifyOwnerAccessToken(token)]
+        : scope === 'customer'
+          ? [() => this.jwt.verifyAccessToken(token)]
+          : [
+              () => this.jwt.verifyAccessToken(token),
+              () => this.jwt.verifyOwnerAccessToken(token),
+            ];
+    for (const attempt of attempts) {
+      try {
+        return attempt();
+      } catch {
+        // try the next accepted token kind
+      }
+    }
+    return null;
   }
 
   private isJwtExempt(path: string): boolean {

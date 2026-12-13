@@ -8,6 +8,8 @@ export const envSchema = z.object({
   INTERNAL_SERVICE_KEY: z.string().min(1),
   JWT_SECRET: z.string().min(32),
   OTP_HMAC_SECRET: z.string().min(32),
+  /** Signs owner-dashboard tokens. Falls back to JWT_SECRET; set it separately in prod. */
+  OWNER_JWT_SECRET: z.string().min(32).optional(),
   USER_SERVICE_URL: z.string().url().default('http://localhost:8082'),
   MEDIA_SERVICE_URL: z.string().url().default('http://localhost:8083'),
   PG_SERVICE_URL: z.string().url().default('http://localhost:8084'),
