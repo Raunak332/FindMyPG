@@ -37,6 +37,11 @@ export const authApi = {
     return apiClient.get<{ sessions: Session[] }>('/v1/auth/sessions');
   },
 
+  /** Permanently deletes the account (profile, login, sessions). 204 on success. */
+  deleteAccount() {
+    return apiClient.delete('/v1/users/me');
+  },
+
   revokeSession(sessionId: string) {
     return apiClient.delete(`/v1/auth/sessions/${sessionId}`);
   },

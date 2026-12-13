@@ -179,6 +179,15 @@
             }
           }
         }
+      },
+      "delete": {
+        "operationId": "deleteMe",
+        "summary": "Permanently delete own account (handled by Auth)",
+        "responses": {
+          "204": { "description": "Account deleted" },
+          "403": { "description": "ADMIN_ACCOUNT_DELETION_FORBIDDEN" },
+          "503": { "description": "User Service unavailable; safe to retry" }
+        }
       }
     },
     "/v1/users/{userId}": {

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import Toast from 'react-native-toast-message';
 import {
   Alert,
   Linking,
@@ -15,6 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { usersApi } from '@/api/users.api';
 import { authApi } from '@/api/auth.api';
+import { getApiError } from '@/api/client';
 import { tokenStorage } from '@/services/tokenStorage';
 import { useAuthStore } from '@/store';
 import { QUERY_KEYS } from '@/constants/query';
@@ -31,6 +33,7 @@ export function AccountScreen({ navigation }: Props) {
   const phone = useAuthStore((s) => s.phone);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const { data: profile } = useQuery({
     queryKey: QUERY_KEYS.usersMe,
@@ -72,6 +75,42 @@ export function AccountScreen({ navigation }: Props) {
     }
   };
 
+  const resetToWelcome = async () => {
+    await tokenStorage.clearAll();
+    useAuthStore.getState().clearAuth();
+    queryClient.clear();
+    rootNav?.reset({ index: 0, routes: [{ name: 'Auth', params: { screen: 'Welcome' } }] });
+  };
+
+  const deleteAccount = async () => {
+    setDeleting(true);
+    try {
+      await authApi.deleteAccount();
+      await resetToWelcome();
+      Toast.show({ type: 'success', text1: 'Your account has been deleted' });
+    } catch (err) {
+      const apiErr = getApiError(err);
+      Toast.show({
+        type: 'error',
+        text1: 'Could not delete account',
+        text2: apiErr?.message ?? 'Please try again.',
+      });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      'Delete account?',
+      'This permanently deletes your profile, photo and sessions on all devices. It cannot be undone. You can sign up again later with the same number as a new account.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => void deleteAccount() },
+      ],
+    );
+  };
+
   const handleLogout = () => {
     Alert.alert('Log out?', 'You will need to sign in again.', [
       { text: 'Cancel', style: 'cancel' },
@@ -84,10 +123,7 @@ export function AccountScreen({ navigation }: Props) {
           } catch {
             // proceed with local logout
           }
-          await tokenStorage.clearAll();
-          useAuthStore.getState().clearAuth();
-          queryClient.clear();
-          rootNav?.reset({ index: 0, routes: [{ name: 'Auth', params: { screen: 'Welcome' } }] });
+          await resetToWelcome();
         },
       },
     ]);
@@ -133,10 +169,6 @@ export function AccountScreen({ navigation }: Props) {
           </View>
           <Text style={styles.chevron}>›</Text>
         </Pressable>
-        <Pressable style={styles.row} onPress={() => Linking.openURL('mailto:support@findmypg.com?subject=Account%20Deletion%20Request')}>
-          <Text style={styles.rowTitle}>Request account deletion</Text>
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
         <Pressable style={styles.row} onPress={() => Linking.openURL('https://findmypg.com/privacy')}>
           <Text style={styles.rowTitle}>Privacy Policy</Text>
           <Text style={styles.chevron}>›</Text>
@@ -149,6 +181,16 @@ export function AccountScreen({ navigation }: Props) {
 
       <Pressable style={styles.logoutBtn} onPress={handleLogout}>
         <Text style={styles.logoutText}>Log Out</Text>
+      </Pressable>
+
+      <Pressable
+        style={styles.deleteBtn}
+        onPress={handleDeleteAccount}
+        disabled={deleting}
+        accessibilityRole="button"
+        accessibilityLabel="Delete account"
+      >
+        <Text style={styles.deleteText}>{deleting ? 'Deleting…' : 'Delete Account'}</Text>
       </Pressable>
     </ScrollView>
   );
@@ -175,4 +217,6 @@ const styles = StyleSheet.create({
   chevron: { fontSize: 20, color: colors.textMuted },
   logoutBtn: { margin: spacing.md, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.error, padding: 14, borderRadius: 10, alignItems: 'center' },
   logoutText: { color: colors.error, fontWeight: '600' },
+  deleteBtn: { marginHorizontal: spacing.md, marginBottom: spacing.xl, padding: 14, alignItems: 'center' },
+  deleteText: { color: colors.error, fontSize: 14 },
 });
