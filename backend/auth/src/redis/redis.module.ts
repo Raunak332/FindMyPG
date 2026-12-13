@@ -273,6 +273,29 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Marks every access token of a deleted account as revoked until they expire. */
+  async markUserDeleted(userId: string, ttlSec: number): Promise<void> {
+    const key = `auth:deleted-user:${userId}`;
+    try {
+      await this.client.set(key, '1', 'EX', Math.max(ttlSec, 1));
+    } catch {
+      this.failClosed('jwt-blacklist', 'set');
+    }
+  }
+
+  /** True when the token's `jti` is blacklisted or its user deleted their account. */
+  async isAccessRevoked(jti: string, userId: string): Promise<boolean> {
+    try {
+      const count = await this.client.exists(
+        `jwt:blacklist:${jti}`,
+        `auth:deleted-user:${userId}`,
+      );
+      return count > 0;
+    } catch {
+      this.failClosed('jwt-blacklist', 'exists');
+    }
+  }
+
   async checkApiRateLimit(clientIp: string, userId?: string): Promise<void> {
     try {
       const ipKey = `ratelimit:api:ip:${clientIp}`;

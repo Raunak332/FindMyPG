@@ -334,6 +334,99 @@ describe('Auth Service (e2e)', () => {
     });
   });
 
+  describe('DELETE /v1/users/me (account deletion)', () => {
+    function mockProfileDelete(userId: string, status = 204) {
+      return nock(USER_BASE)
+        .delete('/internal/v1/users/me')
+        .matchHeader(USER_ID_HEADER, userId)
+        .matchHeader(INTERNAL_SERVICE_KEY_HEADER, INTERNAL_KEY)
+        .reply(status);
+    }
+
+    it('deletes profile, login record and sessions, and revokes tokens', async () => {
+      const signup = await signupUser();
+      const { userId } = jwtService.verifyAccessToken(signup.accessToken);
+      const scope = mockProfileDelete(userId);
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/v1/users/me',
+        headers: authHeader(signup.accessToken),
+      });
+
+      expect(response.statusCode).toBe(204);
+      expect(scope.isDone()).toBe(true);
+      expect(await prisma.userAuth.findUnique({ where: { userId } })).toBeNull();
+      expect(await prisma.refreshSession.count({ where: { userId } })).toBe(0);
+      expect(await redis.exists(`auth:deleted-user:${userId}`)).toBe(1);
+
+      const reuse = await app.inject({
+        method: 'GET',
+        url: '/v1/auth/sessions',
+        headers: authHeader(signup.accessToken),
+      });
+      expect(reuse.statusCode).toBe(401);
+
+      const refresh = await app.inject({
+        method: 'POST',
+        url: '/v1/auth/refresh',
+        payload: { refreshToken: signup.refreshToken },
+      });
+      expect(refresh.statusCode).toBe(401);
+    });
+
+    it('releases the phone number so it can sign up as a new account', async () => {
+      const first = await signupUser();
+      const { userId } = jwtService.verifyAccessToken(first.accessToken);
+      mockProfileDelete(userId);
+      await app.inject({
+        method: 'DELETE',
+        url: '/v1/users/me',
+        headers: authHeader(first.accessToken),
+      });
+
+      const second = await signupUser();
+      const { userId: newUserId } = jwtService.verifyAccessToken(second.accessToken);
+      expect(newUserId).not.toBe(userId);
+    });
+
+    it('returns 503 and keeps the account when User Service fails', async () => {
+      const signup = await signupUser();
+      const { userId } = jwtService.verifyAccessToken(signup.accessToken);
+      mockProfileDelete(userId, 500);
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/v1/users/me',
+        headers: authHeader(signup.accessToken),
+      });
+
+      expect(response.statusCode).toBe(503);
+      expect(await prisma.userAuth.findUnique({ where: { userId } })).not.toBeNull();
+    });
+
+    it('returns 403 for admin accounts', async () => {
+      const signup = await signupUser();
+      const { userId } = jwtService.verifyAccessToken(signup.accessToken);
+      await prisma.userAuth.update({ where: { userId }, data: { role: 'ADMIN' } });
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/v1/users/me',
+        headers: authHeader(signup.accessToken),
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(JSON.parse(response.body).code).toBe('ADMIN_ACCOUNT_DELETION_FORBIDDEN');
+      expect(await prisma.userAuth.findUnique({ where: { userId } })).not.toBeNull();
+    });
+
+    it('returns 401 without a token', async () => {
+      const response = await app.inject({ method: 'DELETE', url: '/v1/users/me' });
+      expect(response.statusCode).toBe(401);
+    });
+  });
+
   describe('GET /v1/auth/sessions', () => {
     it('lists active sessions', async () => {
       const signup = await signupUser();

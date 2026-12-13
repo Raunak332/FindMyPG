@@ -73,4 +73,54 @@ export class UsersClient {
       });
     }
   }
+
+  /**
+   * Deletes the user's profile in User Service (account deletion). Idempotent
+   * on the User side; any non-204 response is surfaced as 503 so the caller
+   * can retry without having touched Auth data.
+   */
+  async deleteProfile(
+    userId: string,
+    role: string,
+    requestId?: string,
+  ): Promise<void> {
+    const headers: Record<string, string> = {
+      [INTERNAL_SERVICE_KEY_HEADER]: this.internalKey,
+      [USER_ID_HEADER]: userId,
+      [USER_ROLE_HEADER]: role,
+    };
+    if (requestId) {
+      headers[REQUEST_ID_HEADER] = requestId;
+    }
+
+    let status: number;
+    try {
+      const response = await firstValueFrom(
+        this.http.delete(`${this.baseUrl}/internal/v1/users/me`, {
+          headers,
+          validateStatus: () => true,
+          timeout: 10000,
+        }),
+      );
+      status = response.status;
+    } catch (error) {
+      this.logger.error(
+        `Profile deletion failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new ServiceUnavailableException({
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'User service unavailable during account deletion',
+      });
+    }
+
+    if (status !== 204 && status !== 200) {
+      this.logger.warn(
+        `Profile deletion unexpected status ${status} for user ${userId}`,
+      );
+      throw new ServiceUnavailableException({
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Unable to delete profile',
+      });
+    }
+  }
 }

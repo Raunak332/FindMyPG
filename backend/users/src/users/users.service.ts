@@ -160,6 +160,37 @@ export class UsersService {
     }
   }
 
+  /**
+   * Account deletion: removes the profile row, then unlinks the profile photo
+   * (unlink-after-commit, §4.7). With `link_count` back to 0 the Media
+   * Service's orphan cleanup deletes the S3 object. Idempotent.
+   */
+  async deleteProfile(userId: string, requestId?: string): Promise<void> {
+    const existing = await this.prisma.user.findUnique({ where: { userId } });
+    if (!existing) {
+      return;
+    }
+
+    try {
+      await this.prisma.user.delete({ where: { userId } });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        return;
+      }
+      throw new ServiceUnavailableException({
+        code: ErrorCode.SERVICE_UNAVAILABLE,
+        message: 'Failed to delete profile',
+      });
+    }
+
+    if (existing.profilePhotoMediaId) {
+      await this.mediaClient.unlink(existing.profilePhotoMediaId, requestId);
+    }
+  }
+
   async listAdminUsers(query: AdminUserListQueryDto) {
     const pagination = resolvePagination(query.page, query.size, {
       min: ADMIN_USER_LIST_SIZE.min,

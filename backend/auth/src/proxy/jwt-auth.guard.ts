@@ -71,7 +71,7 @@ export class JwtAuthGuard implements CanActivate {
       });
     }
 
-    if (await this.redis.isJtiBlacklisted(payload.jti)) {
+    if (await this.redis.isAccessRevoked(payload.jti, payload.userId)) {
       throw new UnauthorizedException({
         code: ErrorCode.UNAUTHORIZED,
         message: 'Token has been revoked',

@@ -41,6 +41,7 @@ Enum: `UserRole` (ADMIN, CUSTOMER).
 | `POST` | `/v1/auth/logout` | Bearer JWT + phone | Blacklist `jti`; revoke all refresh rows |
 | `GET` | `/v1/auth/sessions` | Bearer JWT | Active sessions |
 | `DELETE` | `/v1/auth/sessions/:sessionId` | Bearer JWT | Per-device revoke |
+| `DELETE` | `/v1/users/me` | Bearer JWT | **Account deletion, handled by Auth (not proxied).** Calls User `DELETE /internal/v1/users/me`, then deletes `user_auth` (sessions cascade), blacklists `jti`, sets `auth:deleted-user:{userId}` (TTL 900s) checked by the JWT guard. `204`; `403 ADMIN_ACCOUNT_DELETION_FORBIDDEN` for admins; `503` if User Service fails (nothing changed in Auth, safe to retry). |
 
 **Proxied routes** (§5.6): all `/v1/users/*`, `/v1/media/*`, `/v1/pgs/*`, `/v1/cities`, `/v1/amenities`, `/v1/admin/*` — JWT required except the three auth-exempt routes above.
 
@@ -176,5 +177,6 @@ curl -s http://localhost:8080/docs-json | head
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.2 | 2026-12-13 | Self-service account deletion `DELETE /v1/users/me` (`src/account/`) |
 | 1.1 | 2026-06-30 | Phase 6 — OpenAPI aggregation at `/docs`, downstream merge from `/docs-json` |
 | 1.0 | 2026-06-30 | Initial sub-doc — Phase 5 Auth Service |

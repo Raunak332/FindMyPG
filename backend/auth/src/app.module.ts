@@ -1,6 +1,7 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
+import { AccountModule } from './account/account.module';
 import { AdminAuditModule } from './admin-audit/admin-audit.module';
 import { AuthModule } from './auth/auth.module';
 import { getEnv } from './common/config/env.schema';
@@ -32,6 +33,7 @@ import { RedisModule } from './redis/redis.module';
     HealthModule,
     AuthModule,
     AdminAuditModule,
+    AccountModule,
     ProxyModule,
     OpenApiModule,
   ],

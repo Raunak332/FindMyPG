@@ -41,6 +41,7 @@ Prisma model `User` maps to `users`:
 | `GET` | `/v1/users/:userId` | Internal key + identity | Owner or ADMIN; `403` for other CUSTOMER |
 | `PUT` | `/v1/users/:userId` | Internal key + identity | Owner or ADMIN; photo link/unlink per §4.7 |
 | `GET` | `/v1/admin/users` | Internal key + ADMIN role | Paginated list; sort whitelist §4.5.1 |
+| `DELETE` | `/internal/v1/users/me` | Internal key + identity | **Auth S2S only** (account deletion). Deletes own profile, then unlinks photo; `204`, idempotent |
 
 **Response shape** (`UserResponseDto`): `userId`, `fullName`, `age`, `profilePhotoMediaId`, `profilePhotoUrl?`, `createdAt`, `updatedAt` (ISO 8601).
 
@@ -147,5 +148,6 @@ pnpm test
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.2 | 2026-12-13 | Internal `DELETE /internal/v1/users/me` for account deletion |
 | 1.1 | 2026-06-30 | Removed admin phone search; list is pagination/sort only |
 | 1.0 | 2026-06-30 | Retroactive sub-doc for Phase 2 implementation |

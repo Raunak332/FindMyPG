@@ -323,6 +323,62 @@ describe('Users Service (e2e)', () => {
     });
   });
 
+  describe('DELETE /internal/v1/users/me', () => {
+    it('deletes the profile, then unlinks its photo', async () => {
+      await prisma.user.create({
+        data: { userId: USER_A, fullName: 'Asha', profilePhotoMediaId: MEDIA_ID },
+      });
+      mockMediaUnlink(MEDIA_ID);
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/internal/v1/users/me',
+        headers: authHeaders(USER_A, 'CUSTOMER'),
+      });
+
+      expect(response.statusCode).toBe(204);
+      expect(await prisma.user.findUnique({ where: { userId: USER_A } })).toBeNull();
+      expect(nock.isDone()).toBe(true);
+    });
+
+    it('is idempotent when no profile exists', async () => {
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/internal/v1/users/me',
+        headers: authHeaders(USER_A, 'CUSTOMER'),
+      });
+
+      expect(response.statusCode).toBe(204);
+    });
+
+    it('only deletes the caller, not other users', async () => {
+      await prisma.user.createMany({
+        data: [
+          { userId: USER_A, fullName: 'Asha' },
+          { userId: USER_B, fullName: 'Bina' },
+        ],
+      });
+
+      await app.inject({
+        method: 'DELETE',
+        url: '/internal/v1/users/me',
+        headers: authHeaders(USER_A, 'CUSTOMER'),
+      });
+
+      expect(await prisma.user.findUnique({ where: { userId: USER_B } })).not.toBeNull();
+    });
+
+    it('rejects calls without the internal service key', async () => {
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/internal/v1/users/me',
+        headers: { 'x-user-id': USER_A, 'x-user-role': 'CUSTOMER' },
+      });
+
+      expect(response.statusCode).toBe(401);
+    });
+  });
+
   describe('GET /v1/admin/users', () => {
     beforeEach(async () => {
       await prisma.user.createMany({
