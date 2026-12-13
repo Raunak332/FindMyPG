@@ -42,6 +42,12 @@ export class CreatePgRoomDto {
   @IsInt()
   @Min(1)
   monthlyRent!: number;
+
+  @ApiPropertyOptional({ minimum: 0, description: 'Security deposit (INR)' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  deposit?: number;
 }
 
 export class CreatePgDto {

@@ -7,6 +7,8 @@ export const IDEMPOTENCY_KEY_HEADER = 'x-idempotency-key';
 export const USER_ROLE = {
   ADMIN: 'ADMIN',
   CUSTOMER: 'CUSTOMER',
+  /** PG owner signed in to the owner dashboard; X-User-Id is the ownerId. */
+  OWNER: 'OWNER',
 } as const;
 
 export type UserRole = (typeof USER_ROLE)[keyof typeof USER_ROLE];

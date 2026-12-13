@@ -52,6 +52,9 @@ export class PgRoomResponseDto {
 
   @ApiProperty()
   monthlyRent!: number;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Security deposit for this room type (INR)' })
+  deposit?: number | null;
 }
 
 export class PgImageResponseDto {
@@ -104,6 +107,9 @@ export class PgDetailResponseDto {
 
   @ApiProperty({ type: [PgRoomResponseDto] })
   rooms!: PgRoomResponseDto[];
+
+  @ApiProperty({ description: 'Paused by the owner (hidden from customers)' })
+  isPaused!: boolean;
 
   @ApiProperty({ format: 'date-time' })
   createdAt!: string;

@@ -66,6 +66,34 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Drops every cached search page so owner edits (pause, rent, availability)
+   * show up for customers right away instead of after SEARCH_CACHE_TTL_SEC.
+   * Best effort: on Redis errors the cache simply expires on its own.
+   */
+  async invalidateSearchCache(): Promise<void> {
+    try {
+      let cursor = '0';
+      do {
+        const [next, keys] = await this.client.scan(
+          cursor,
+          'MATCH',
+          'search:cache:*',
+          'COUNT',
+          500,
+        );
+        cursor = next;
+        if (keys.length > 0) {
+          await this.client.del(...keys);
+        }
+      } while (cursor !== '0');
+    } catch (error) {
+      this.logger.warn(
+        `Search cache invalidation failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   buildSearchCacheKey(params: Record<string, unknown>): string {
     const normalized = JSON.stringify(params, Object.keys(params).sort());
     const hash = Buffer.from(normalized).toString('base64url');

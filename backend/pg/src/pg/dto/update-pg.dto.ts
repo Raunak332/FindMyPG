@@ -5,6 +5,8 @@ import {
   ArrayUnique,
   IsArray,
   IsInt,
+  IsLatitude,
+  IsLongitude,
   IsOptional,
   IsString,
   IsUUID,
@@ -60,12 +62,12 @@ export class UpdatePgDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsInt()
+  @IsLatitude()
   latitude?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsInt()
+  @IsLongitude()
   longitude?: number;
 
   @ApiPropertyOptional({ maxLength: 100 })
