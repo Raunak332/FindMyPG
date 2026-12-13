@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Button } from '@/components/ui/Button';
 import { PhoneInput } from '@/components/ui/PhoneInput';
+import { Text } from '@/components/ui/Text';
+import { focusRing, webCursor, type InteractionState } from '@/components/ui/interaction';
+import { AuthLayout } from '@/components/layout/AuthLayout';
 import { phoneSchema } from '@/utils/validation';
-import { colors, spacing, typography } from '@/styles/theme';
+import { space } from '@/styles/theme';
 import type { AuthStackParamList } from '@/navigation/types';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'PhoneEntry'>;
@@ -14,6 +16,7 @@ export function PhoneEntryScreen({ navigation, route }: Props) {
   const { intent, phone: initialPhone } = route.params;
   const [phone, setPhone] = useState(initialPhone ?? '');
   const [error, setError] = useState<string>();
+  const isSignup = intent === 'SIGNUP';
 
   const handleContinue = () => {
     const result = phoneSchema.safeParse(phone);
@@ -26,27 +29,50 @@ export function PhoneEntryScreen({ navigation, route }: Props) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} hitSlop={12}>
-          <Text style={styles.back}>←</Text>
-        </Pressable>
-      </View>
-      <View style={styles.content}>
-        <Text style={styles.title}>Enter your mobile number</Text>
-        <Text style={styles.subtitle}>We'll send you an OTP to verify your number</Text>
-        <PhoneInput value={phone} onChange={setPhone} error={error} />
-        <Button title="Continue" onPress={handleContinue} disabled={phone.length !== 10} />
-      </View>
-    </SafeAreaView>
+    <AuthLayout
+      onBack={() => navigation.goBack()}
+      step={{ current: 1, total: isSignup ? 3 : 2 }}
+      title={isSignup ? 'Create your account' : 'Welcome back'}
+      subtitle={
+        isSignup
+          ? 'Start with your mobile number. No passwords to remember.'
+          : 'Log in with the mobile number you signed up with.'
+      }
+      footer={
+        <>
+          <Button title="Continue" size="lg" onPress={handleContinue} disabled={phone.length !== 10} />
+          <View style={styles.switchRow}>
+            <Text variant="small" tone="secondary">
+              {isSignup ? 'Already have an account?' : 'New to FindMyPG?'}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => navigation.replace('PhoneEntry', { intent: isSignup ? 'LOGIN' : 'SIGNUP', phone })}
+              style={(s) => [webCursor, focusRing(s as InteractionState)]}
+            >
+              <Text variant="smallStrong" tone="primary">
+                {isSignup ? 'Log in' : 'Create an account'}
+              </Text>
+            </Pressable>
+          </View>
+        </>
+      }
+    >
+      <PhoneInput
+        value={phone}
+        onChange={(v) => {
+          setPhone(v);
+          if (error) setError(undefined);
+        }}
+        error={error}
+        autoFocus
+        onSubmitEditing={handleContinue}
+      />
+    </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.white },
-  header: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  back: { fontSize: 24, color: colors.text },
-  content: { flex: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
-  title: { ...typography.title, color: colors.text, marginBottom: 8 },
-  subtitle: { ...typography.body, color: colors.textSecondary, marginBottom: spacing.xl },
+  switchRow: { flexDirection: 'row', justifyContent: 'center', gap: space[1], paddingVertical: space[1] },
 });

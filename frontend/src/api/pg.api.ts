@@ -14,7 +14,7 @@ export const pgApi = {
   },
 
   searchPgs(params: SearchFilters & { page?: number; size?: number; sort?: string }) {
-    const query: Record<string, string | number | number[]> = {};
+    const query: Record<string, string | number> = {};
     if (params.page !== undefined) query.page = params.page;
     if (params.size !== undefined) query.size = params.size;
     if (params.sort) query.sort = params.sort;
@@ -24,14 +24,10 @@ export const pgApi = {
     if (params.maxRent !== undefined) query.maxRent = params.maxRent;
     if (params.availability) query.availability = params.availability;
     if (params.amenityIds?.length) {
-      query.amenityIds = params.amenityIds;
+      // Backend expects a comma-separated list (amenityIds=1,4), not repeated keys.
+      query.amenityIds = params.amenityIds.join(',');
     }
-    return apiClient.get<PaginatedResponse<PgListItem>>('/v1/pgs/search', {
-      params: query,
-      paramsSerializer: {
-        indexes: null,
-      },
-    });
+    return apiClient.get<PaginatedResponse<PgListItem>>('/v1/pgs/search', { params: query });
   },
 
   getPg(pgId: string) {

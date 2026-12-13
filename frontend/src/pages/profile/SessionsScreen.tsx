@@ -1,6 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, FlatList, StyleSheet, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -9,7 +8,14 @@ import { getApiError } from '@/api/client';
 import { tokenStorage } from '@/services/tokenStorage';
 import { useAuthStore } from '@/store';
 import { QUERY_KEYS } from '@/constants/query';
-import { colors, spacing, typography } from '@/styles/theme';
+import { Text } from '@/components/ui/Text';
+import { Icon } from '@/components/ui/Icon';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ScreenContainer, ScreenHeader } from '@/components/layout/ScreenContainer';
+import { colors, layout, radius, space, useResponsive } from '@/styles/theme';
 import type { AccountStackParamList } from '@/navigation/types';
 import type { RootStackParamList } from '@/navigation/types';
 import type { NavigationProp } from '@react-navigation/native';
@@ -22,7 +28,8 @@ export function SessionsScreen({ navigation }: Props) {
   const sessionId = useAuthStore((s) => s.sessionId);
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { gutter } = useResponsive();
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: QUERY_KEYS.sessions,
     queryFn: async () => (await authApi.listSessions()).data.sessions,
   });
@@ -37,7 +44,7 @@ export function SessionsScreen({ navigation }: Props) {
         queryClient.clear();
         rootNav?.reset({ index: 0, routes: [{ name: 'Auth', params: { screen: 'Welcome' } }] });
       } else {
-        Toast.show({ type: 'success', text1: 'Session revoked' });
+        Toast.show({ type: 'success', text1: 'Device logged out' });
       }
     },
     onError: (err) => {
@@ -46,63 +53,111 @@ export function SessionsScreen({ navigation }: Props) {
   });
 
   const confirmRevoke = (session: Session) => {
-    Alert.alert('Revoke session?', session.deviceLabel ?? 'Unknown device', [
+    Alert.alert('Log out this device?', session.deviceLabel ?? 'Unknown device', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Revoke', style: 'destructive', onPress: () => revokeMutation.mutate(session.sessionId) },
+      { text: 'Log out', style: 'destructive', onPress: () => revokeMutation.mutate(session.sessionId) },
     ]);
   };
 
-  const renderItem = ({ item }: { item: Session }) => (
-    <View style={styles.row}>
-      <View style={styles.rowInfo}>
-        <Text style={styles.device}>{item.deviceLabel ?? 'This device'}</Text>
-        <Text style={styles.date}>Last active: {new Date(item.lastActiveAt).toLocaleDateString()}</Text>
-        {item.current && <Text style={styles.current}>Current session</Text>}
+  const renderItem = ({ item }: { item: Session }) => {
+    const label = item.deviceLabel ?? (item.current ? 'This device' : 'Unknown device');
+    const lastActive = new Date(item.lastActiveAt).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    return (
+      <View style={styles.row}>
+        <View style={styles.deviceIcon}>
+          <Icon name="smartphone" size={18} color={colors.text} />
+        </View>
+        <View style={styles.rowInfo}>
+          <View style={styles.titleRow}>
+            <Text variant="bodyStrong" numberOfLines={1} style={styles.shrink}>
+              {label}
+            </Text>
+            {item.current ? <Badge tone="brand" label="This device" /> : null}
+          </View>
+          <Text variant="small" tone="secondary">
+            Last active {lastActive}
+          </Text>
+        </View>
+        {!item.current ? (
+          <Button
+            title="Log out"
+            variant="outline"
+            size="sm"
+            fullWidth={false}
+            onPress={() => confirmRevoke(item)}
+            loading={revokeMutation.isPending && revokeMutation.variables === item.sessionId}
+            accessibilityLabel={`Log out ${label}`}
+          />
+        ) : null}
       </View>
-      {!item.current && (
-        <Pressable onPress={() => confirmRevoke(item)}>
-          <Text style={styles.revoke}>Revoke</Text>
-        </Pressable>
-      )}
-    </View>
-  );
+    );
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </Pressable>
-        <Text style={styles.title}>Active Sessions</Text>
-        <View style={{ width: 24 }} />
-      </View>
+    <ScreenContainer>
+      <ScreenHeader title="Devices & sessions" onBack={() => navigation.goBack()} bordered />
       {isLoading ? (
-        <ActivityIndicator style={styles.loader} color={colors.primary} />
+        <View style={[styles.list, { paddingHorizontal: gutter }]}>
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} height={72} radius={radius.md} style={styles.skeleton} />
+          ))}
+        </View>
+      ) : error ? (
+        <EmptyState
+          icon="cloud-off"
+          tone="danger"
+          title="Couldn't load your sessions"
+          message="Check your connection and try again."
+          actionLabel="Try again"
+          onAction={() => void refetch()}
+        />
       ) : (
         <FlatList
           data={data}
           keyExtractor={(item) => item.sessionId}
           renderItem={renderItem}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={<Text style={styles.empty}>No sessions found</Text>}
+          contentContainerStyle={[styles.list, { paddingHorizontal: gutter }]}
+          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          ListHeaderComponent={
+            <Text variant="small" tone="secondary" style={styles.intro}>
+              You're logged in on these devices. Log out of any you don't recognise.
+            </Text>
+          }
+          ListEmptyComponent={<EmptyState icon="monitor" title="No active sessions" compact />}
         />
       )}
-    </SafeAreaView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.md, backgroundColor: colors.white, borderBottomWidth: 1, borderBottomColor: colors.border },
-  back: { fontSize: 24 },
-  title: { ...typography.title, fontSize: 18 },
-  loader: { marginTop: spacing.xl },
-  list: { padding: spacing.md },
-  row: { flexDirection: 'row', backgroundColor: colors.white, padding: spacing.md, borderRadius: 10, marginBottom: spacing.sm, alignItems: 'center' },
-  rowInfo: { flex: 1 },
-  device: { fontSize: 16, fontWeight: '500', color: colors.text },
-  date: { fontSize: 12, color: colors.textSecondary, marginTop: 4 },
-  current: { fontSize: 12, color: colors.primary, marginTop: 4 },
-  revoke: { color: colors.error, fontWeight: '600' },
-  empty: { textAlign: 'center', color: colors.textSecondary, marginTop: spacing.xl },
+  list: { paddingTop: space[5], paddingBottom: space[12], width: '100%', maxWidth: layout.maxReadableWidth + 2 * space[8], alignSelf: 'center' },
+  intro: { marginBottom: space[4] },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    padding: space[4],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  deviceIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowInfo: { flex: 1, gap: 2 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  shrink: { flexShrink: 1 },
+  separator: { height: space[3] },
+  skeleton: { marginBottom: space[3] },
 });

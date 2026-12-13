@@ -2,7 +2,9 @@ import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { env } from '@/constants/env';
-import { colors } from '@/styles/theme';
+import { colors, radius, space } from '@/styles/theme';
+import { Text } from './Text';
+import { Icon } from './Icon';
 
 interface TurnstileWebViewProps {
   onToken: (token: string) => void;
@@ -23,7 +25,7 @@ export function TurnstileWebView({ onToken, onError, resetKey = 0 }: TurnstileWe
     <head>
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-      <style>body{margin:0;display:flex;justify-content:center;align-items:center;min-height:80px;background:#f3f4f6;}</style>
+      <style>body{margin:0;display:flex;justify-content:center;align-items:center;min-height:80px;background:#F8F8F6;}</style>
     </head>
     <body>
       <div class="cf-turnstile" data-sitekey="${env.turnstileSiteKey}" data-callback="onSuccess"></div>
@@ -48,7 +50,14 @@ export function TurnstileWebView({ onToken, onError, resetKey = 0 }: TurnstileWe
   };
 
   if (env.captchaMock) {
-    return <View style={styles.mock} />;
+    return (
+      <View style={styles.mock}>
+        <Icon name="check-circle" size={16} color={colors.success} />
+        <Text variant="small" tone="secondary">
+          Verified (test mode)
+        </Text>
+      </View>
+    );
   }
 
   return (
@@ -68,10 +77,20 @@ export function TurnstileWebView({ onToken, onError, resetKey = 0 }: TurnstileWe
 const styles = StyleSheet.create({
   container: {
     height: 80,
-    borderRadius: 10,
+    borderRadius: radius.sm,
     overflow: 'hidden',
-    backgroundColor: colors.surfaceVariant,
+    backgroundColor: colors.surfaceSubtle,
   },
   webview: { flex: 1, backgroundColor: 'transparent' },
-  mock: { height: 80, borderRadius: 10, backgroundColor: colors.surfaceVariant },
+  mock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    height: 48,
+    paddingHorizontal: space[3],
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
 });

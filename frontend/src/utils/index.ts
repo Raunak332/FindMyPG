@@ -28,6 +28,17 @@ export function formatRoomType(type: string): string {
   return map[type] ?? type;
 }
 
+const ROOM_TYPE_DETAILS: Record<string, { label: string; short: string; occupancy: number }> = {
+  SINGLE: { label: 'Single room', short: 'Single', occupancy: 1 },
+  DOUBLE: { label: 'Double sharing', short: 'Double', occupancy: 2 },
+  TRIPLE: { label: 'Triple sharing', short: 'Triple', occupancy: 3 },
+};
+
+/** Room type with the "sharing" wording used by PGs in India. */
+export function roomTypeDetails(type: string) {
+  return ROOM_TYPE_DETAILS[type] ?? { label: formatRoomType(type), short: formatRoomType(type), occupancy: 1 };
+}
+
 export function generateIdempotencyKey(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;

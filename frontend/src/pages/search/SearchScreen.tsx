@@ -1,52 +1,67 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-// Native sheet (SwiftUI / Jetpack Compose) with a @gorhom/bottom-sheet-compatible API.
-import {
-  BottomSheetModal,
-  BottomSheetScrollView,
-  type BottomSheetMethods,
-} from '@expo/ui/community/bottom-sheet';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import type { BottomSheetMethods } from '@expo/ui/community/bottom-sheet';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { pgApi } from '@/api/pg.api';
-import { PGCard } from '@/components/pg/PGCard';
+import { PGGrid } from '@/components/pg/PGGrid';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Chip } from '@/components/ui/Chip';
 import { FilterChip } from '@/components/ui/FilterChip';
-import { PGCardSkeleton, EmptyState } from '@/components/ui/EmptyState';
-import { ScreenHeader } from '@/components/layout/ScreenContainer';
-import { DEFAULT_PG_SORT, PG_PAGE_SIZE, QUERY_KEYS, STALE_TIMES } from '@/constants/query';
-import { colors, spacing } from '@/styles/theme';
+import { Text } from '@/components/ui/Text';
+import { Icon } from '@/components/ui/Icon';
+import { IconButton } from '@/components/ui/IconButton';
+import { focusRing, webCursor, type InteractionState } from '@/components/ui/interaction';
+import { ScreenContainer } from '@/components/layout/ScreenContainer';
+import { FilterSheet } from '@/components/search/FilterSheet';
+import { SortSheet } from '@/components/search/SortSheet';
+import { budgetLabel } from '@/components/search/budget';
+import { displayCityName, useAmenities, useCities } from '@/hooks/useCities';
+import { DEFAULT_PG_SORT, PG_PAGE_SIZE, PG_SORT_OPTIONS, QUERY_KEYS, STALE_TIMES } from '@/constants/query';
+import { colors, layout, radius, shadows, space, useResponsive } from '@/styles/theme';
 import type { SearchStackParamList } from '@/navigation/types';
 import type { PgListItem, RoomType, SearchFilters } from '@/types';
 
 type Props = NativeStackScreenProps<SearchStackParamList, 'SearchHome'>;
 
+const QUICK_ROOM_TYPES: { value: RoomType; label: string }[] = [
+  { value: 'SINGLE', label: 'Single' },
+  { value: 'DOUBLE', label: 'Double sharing' },
+  { value: 'TRIPLE', label: 'Triple sharing' },
+];
+
 export function SearchScreen({ navigation, route }: Props) {
-  const initialCityId = route.params?.cityId;
-  const sheetRef = useRef<BottomSheetMethods>(null);
-  const [draft, setDraft] = useState<SearchFilters>({ cityId: initialCityId });
-  const [applied, setApplied] = useState<SearchFilters>({ cityId: initialCityId });
-  const [sort] = useState(DEFAULT_PG_SORT);
-
-  const { data: cities } = useQuery({
-    queryKey: QUERY_KEYS.cities,
-    queryFn: async () => (await pgApi.listCities()).data.content,
-    staleTime: STALE_TIMES.cities,
+  const params = route.params;
+  const filterSheetRef = useRef<BottomSheetMethods>(null);
+  const sortSheetRef = useRef<BottomSheetMethods>(null);
+  const [applied, setApplied] = useState<SearchFilters>({
+    cityId: params?.cityId,
+    availability: params?.availability,
   });
+  const [sort, setSort] = useState(DEFAULT_PG_SORT);
+  const [sheetOpenId, setSheetOpenId] = useState(0);
+  const { gutter } = useResponsive();
 
-  const { data: amenities } = useQuery({
-    queryKey: QUERY_KEYS.amenities,
-    queryFn: async () => (await pgApi.listAmenities()).data.content,
-    staleTime: STALE_TIMES.amenities,
-  });
+  const { data: cities } = useCities();
+  const { data: amenities } = useAmenities();
+
+  const openFilters = useCallback(() => {
+    setSheetOpenId((n) => n + 1);
+    filterSheetRef.current?.present();
+  }, []);
+
+  // Re-apply params when arriving from Home (city tile, "see all", search bar) or a deep link.
+  useEffect(() => {
+    if (!params?.requestId && params?.cityId === undefined) return;
+    if (params?.cityId !== undefined || params?.availability) {
+      setApplied({ cityId: params.cityId, availability: params.availability });
+    }
+    if (params?.openFilters) {
+      const t = setTimeout(openFilters, 250);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [params?.requestId, params?.cityId, params?.availability, params?.openFilters, openFilters]);
 
   const filterKey = JSON.stringify(applied);
 
@@ -63,32 +78,24 @@ export function SearchScreen({ navigation, route }: Props) {
     });
 
   const listings = data?.pages.flatMap((p) => p.content) ?? [];
+  const total = data?.pages[0]?.totalElements ?? 0;
 
-  const activeChips = useMemo(() => {
+  const city = cities?.find((c) => c.cityId === applied.cityId);
+  const cityName = city ? displayCityName(city.name) : undefined;
+  const budget = budgetLabel(applied);
+  const sortLabel = PG_SORT_OPTIONS.find((o) => o.value === sort)?.label ?? 'Newest';
+
+  const filterCount =
+    (applied.cityId !== undefined ? 1 : 0) +
+    (applied.roomType ? 1 : 0) +
+    (applied.availability ? 1 : 0) +
+    (budget ? 1 : 0) +
+    (applied.amenityIds?.length ?? 0);
+
+  const appliedChips = useMemo(() => {
     const chips: { key: string; label: string; onClear: () => void }[] = [];
-    if (applied.cityId && cities) {
-      const city = cities.find((c) => c.cityId === applied.cityId);
-      if (city) {
-        chips.push({
-          key: `city-${city.cityId}`,
-          label: city.name,
-          onClear: () => setApplied((f) => ({ ...f, cityId: undefined })),
-        });
-      }
-    }
-    if (applied.roomType) {
-      chips.push({
-        key: 'roomType',
-        label: applied.roomType,
-        onClear: () => setApplied((f) => ({ ...f, roomType: undefined })),
-      });
-    }
-    if (applied.availability) {
-      chips.push({
-        key: 'availability',
-        label: applied.availability,
-        onClear: () => setApplied((f) => ({ ...f, availability: undefined })),
-      });
+    if (budget) {
+      chips.push({ key: 'budget', label: budget, onClear: () => setApplied((f) => ({ ...f, minRent: undefined, maxRent: undefined })) });
     }
     applied.amenityIds?.forEach((id) => {
       const a = amenities?.find((x) => x.amenityId === id);
@@ -96,142 +103,220 @@ export function SearchScreen({ navigation, route }: Props) {
         chips.push({
           key: `amenity-${id}`,
           label: a.name,
-          onClear: () =>
-            setApplied((f) => ({
-              ...f,
-              amenityIds: f.amenityIds?.filter((x) => x !== id),
-            })),
+          onClear: () => setApplied((f) => ({ ...f, amenityIds: f.amenityIds?.filter((x) => x !== id) })),
         });
       }
     });
     return chips;
-  }, [applied, cities, amenities]);
+  }, [applied, amenities, budget]);
 
-  const renderItem = useCallback(
-    ({ item }: { item: PgListItem }) => (
-      <PGCard listing={item} onPress={() => navigation.navigate('PgDetail', { pgId: item.pgId })} />
-    ),
-    [navigation],
+  const openPg = useCallback((item: PgListItem) => navigation.navigate('PgDetail', { pgId: item.pgId }), [navigation]);
+
+  const header = (
+    <View style={styles.resultsHeader}>
+      <View style={styles.flex}>
+        <Text variant="h2" accessibilityRole="header">
+          {isLoading ? 'Searching…' : `${total.toLocaleString('en-IN')} ${total === 1 ? 'PG' : 'PGs'}`}
+          {cityName ? ` in ${cityName}` : ''}
+        </Text>
+        {!isLoading && filterCount > 0 ? (
+          <Text variant="small" tone="secondary">
+            Matching your filters
+          </Text>
+        ) : null}
+      </View>
+      <Pressable
+        onPress={() => sortSheetRef.current?.present()}
+        accessibilityRole="button"
+        accessibilityLabel={`Sort: ${sortLabel}`}
+        hitSlop={8}
+        style={(state) => {
+          const s = state as InteractionState;
+          return [styles.sortBtn, webCursor, (s.hovered || s.pressed) && styles.sortBtnActive, focusRing(s)];
+        }}
+      >
+        <Icon name="bar-chart-2" size={14} color={colors.text} />
+        <Text variant="smallStrong">{sortLabel}</Text>
+        <Icon name="chevron-down" size={14} color={colors.text} />
+      </Pressable>
+    </View>
   );
 
-  const toggleAmenity = (id: number) => {
-    setDraft((f) => {
-      const current = f.amenityIds ?? [];
-      if (current.includes(id)) return { ...f, amenityIds: current.filter((x) => x !== id) };
-      if (current.length >= 10) return f;
-      return { ...f, amenityIds: [...current, id] };
-    });
-  };
-
   return (
-    <View style={styles.container}>
-      <ScreenHeader
-        title="Search"
-        right={
-          <Pressable style={styles.filterBtn} onPress={() => sheetRef.current?.present()}>
-            <Text style={styles.filterBtnText}>Filters</Text>
-          </Pressable>
-        }
-      />
-      {activeChips.length > 0 && (
-        <ScrollView horizontal style={styles.chips} contentContainerStyle={styles.chipsContent}>
-          {activeChips.map((c) => (
-            <FilterChip key={c.key} label={c.label} onRemove={c.onClear} />
-          ))}
-        </ScrollView>
-      )}
-      {isLoading ? (
-        <View style={styles.list}><PGCardSkeleton /><PGCardSkeleton /></View>
-      ) : error ? (
-        <EmptyState title="Search failed" message="Try adjusting filters." />
-      ) : (
-        <FlatList
-          data={listings}
-          keyExtractor={(item) => item.pgId}
-          renderItem={renderItem}
-          contentContainerStyle={styles.list}
-          ListHeaderComponent={<Text style={styles.count}>{data?.pages[0]?.totalElements ?? 0} properties found</Text>}
-          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
-          onEndReached={() => hasNextPage && fetchNextPage()}
-          ListEmptyComponent={<EmptyState title="No PGs match your filters" message="Try adjusting your filters." />}
-          ListFooterComponent={isFetchingNextPage ? <ActivityIndicator color={colors.primary} /> : undefined}
-        />
-      )}
-
-      <BottomSheetModal
-        ref={sheetRef}
-        snapPoints={['75%']}
-        enablePanDownToClose
-      >
-        <BottomSheetScrollView style={styles.sheet}>
-          <Text style={styles.sheetTitle}>Filters</Text>
-          <Text style={styles.sectionLabel}>City</Text>
-          <View style={styles.options}>
-            {cities?.map((c) => (
-              <Pressable
-                key={c.cityId}
-                style={[styles.option, draft.cityId === c.cityId && styles.optionActive]}
-                onPress={() => setDraft((f) => ({ ...f, cityId: f.cityId === c.cityId ? undefined : c.cityId }))}
-              >
-                <Text style={[styles.optionText, draft.cityId === c.cityId && styles.optionTextActive]}>{c.name}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.sectionLabel}>Room Type</Text>
-          <View style={styles.options}>
-            {(['SINGLE', 'DOUBLE', 'TRIPLE'] as RoomType[]).map((rt) => (
-              <Pressable
-                key={rt}
-                style={[styles.option, draft.roomType === rt && styles.optionActive]}
-                onPress={() => setDraft((f) => ({ ...f, roomType: f.roomType === rt ? undefined : rt }))}
-              >
-                <Text style={[styles.optionText, draft.roomType === rt && styles.optionTextActive]}>{rt}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.sectionLabel}>Amenities (AND)</Text>
-          <View style={styles.options}>
-            {amenities?.map((a) => (
-              <Pressable
-                key={a.amenityId}
-                style={[styles.option, draft.amenityIds?.includes(a.amenityId) && styles.optionActive]}
-                onPress={() => toggleAmenity(a.amenityId)}
-              >
-                <Text style={[styles.optionText, draft.amenityIds?.includes(a.amenityId) && styles.optionTextActive]}>{a.name}</Text>
-              </Pressable>
-            ))}
-          </View>
+    <ScreenContainer>
+      {/* Search / location bar */}
+      <View style={[styles.top, { paddingHorizontal: gutter }]}>
+        <View style={styles.topInner}>
           <Pressable
-            style={styles.applyBtn}
-            onPress={() => {
-              setApplied(draft);
-              sheetRef.current?.dismiss();
+            onPress={openFilters}
+            accessibilityRole="search"
+            accessibilityLabel={`Location: ${cityName ?? 'All cities'}. Change search`}
+            style={(state) => {
+              const s = state as InteractionState;
+              return [styles.locationBar, webCursor, (s.hovered || s.pressed) && styles.locationBarActive, focusRing(s)];
             }}
           >
-            <Text style={styles.applyBtnText}>Apply Filters</Text>
+            <Icon name="search" size={18} color={colors.text} />
+            <View style={styles.flex}>
+              <Text variant="bodyStrong" numberOfLines={1}>
+                {cityName ?? 'All cities'}
+              </Text>
+              <Text variant="caption" tone="secondary" numberOfLines={1}>
+                {[budget ?? 'Any budget', applied.roomType ? QUICK_ROOM_TYPES.find((r) => r.value === applied.roomType)?.label : 'Any room'].join(' · ')}
+              </Text>
+            </View>
+            {applied.cityId !== undefined ? (
+              <IconButton
+                icon="x"
+                size={32}
+                variant="tinted"
+                accessibilityLabel="Clear city"
+                onPress={() => setApplied((f) => ({ ...f, cityId: undefined }))}
+              />
+            ) : null}
           </Pressable>
-        </BottomSheetScrollView>
-      </BottomSheetModal>
-    </View>
+          <IconButton icon="sliders" variant="surface" size={52} accessibilityLabel="Open filters" onPress={openFilters} />
+        </View>
+
+        {/* Quick filters */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ marginHorizontal: -gutter }}
+          contentContainerStyle={[styles.quickRow, { paddingHorizontal: gutter }]}
+        >
+          <Chip label="Filters" icon="sliders" count={filterCount || undefined} onPress={openFilters} size="sm" />
+          <Chip
+            label="Available now"
+            icon="check-circle"
+            size="sm"
+            selected={applied.availability === 'AVAILABLE'}
+            onPress={() => setApplied((f) => ({ ...f, availability: f.availability ? undefined : 'AVAILABLE' }))}
+          />
+          {QUICK_ROOM_TYPES.map((rt) => (
+            <Chip
+              key={rt.value}
+              label={rt.label}
+              size="sm"
+              selected={applied.roomType === rt.value}
+              onPress={() => setApplied((f) => ({ ...f, roomType: f.roomType === rt.value ? undefined : rt.value }))}
+            />
+          ))}
+          <Chip label={budget ?? 'Budget'} size="sm" dropdown selected={!!budget} onPress={openFilters} />
+        </ScrollView>
+
+        {appliedChips.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginHorizontal: -gutter }}
+            contentContainerStyle={[styles.appliedRow, { paddingHorizontal: gutter }]}
+          >
+            {appliedChips.map((c) => (
+              <FilterChip key={c.key} label={c.label} onRemove={c.onClear} />
+            ))}
+          </ScrollView>
+        ) : null}
+      </View>
+
+      <PGGrid
+        data={listings}
+        loading={isLoading}
+        header={header}
+        onPressItem={openPg}
+        refreshing={isRefetching}
+        onRefresh={() => void refetch()}
+        onEndReached={() => {
+          if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+        }}
+        fetchingMore={isFetchingNextPage}
+        emptyComponent={
+          error ? (
+            <EmptyState
+              icon="cloud-off"
+              tone="danger"
+              title="Search didn't go through"
+              message="Check your connection and try again."
+              actionLabel="Try again"
+              onAction={() => void refetch()}
+            />
+          ) : (
+            <EmptyState
+              icon="search"
+              title="No PGs match these filters"
+              message="Try a wider budget, another room type, or fewer amenities."
+              actionLabel={filterCount > 0 ? 'Clear all filters' : undefined}
+              onAction={filterCount > 0 ? () => setApplied({}) : undefined}
+              secondaryActionLabel="Edit filters"
+              onSecondaryAction={openFilters}
+            />
+          )
+        }
+      />
+
+      <FilterSheet
+        sheetRef={filterSheetRef}
+        applied={applied}
+        openId={sheetOpenId}
+        cities={cities}
+        amenities={amenities}
+        onApply={setApplied}
+      />
+      <SortSheet sheetRef={sortSheetRef} value={sort} onChange={setSort} />
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  filterBtn: { backgroundColor: colors.primary, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 },
-  filterBtnText: { color: colors.white, fontWeight: '600' },
-  chips: { maxHeight: 44 },
-  chipsContent: { paddingHorizontal: spacing.md, gap: 8 },
-  list: { padding: spacing.md },
-  count: { fontSize: 14, color: colors.textSecondary, marginBottom: spacing.sm },
-  sheet: { padding: spacing.md },
-  sheetTitle: { fontSize: 20, fontWeight: '600', marginBottom: spacing.md },
-  sectionLabel: { fontSize: 14, fontWeight: '500', marginTop: spacing.md, marginBottom: 8 },
-  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  option: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.border },
-  optionActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  optionText: { fontSize: 14, color: colors.text },
-  optionTextActive: { color: colors.white },
-  applyBtn: { backgroundColor: colors.primary, padding: 16, borderRadius: 10, alignItems: 'center', marginTop: spacing.xl, marginBottom: spacing.xl },
-  applyBtnText: { color: colors.white, fontWeight: '600', fontSize: 16 },
+  flex: { flex: 1 },
+  top: {
+    paddingTop: space[2],
+    paddingBottom: space[3],
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+  },
+  topInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    width: '100%',
+    maxWidth: layout.maxContentWidth,
+    alignSelf: 'center',
+  },
+  locationBar: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    minHeight: 52,
+    paddingLeft: space[4],
+    paddingRight: space[2],
+    paddingVertical: space[1.5],
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    ...shadows.sm,
+  },
+  locationBarActive: { borderColor: colors.borderStrong },
+  quickRow: { gap: space[2], paddingTop: space[3] },
+  appliedRow: { gap: space[2], paddingTop: space[2] },
+  resultsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    paddingTop: space[5],
+    paddingBottom: space[5],
+  },
+  sortBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[1.5],
+    height: 34,
+    paddingHorizontal: space[3],
+    borderRadius: radius.full,
+    backgroundColor: colors.surfaceMuted,
+  },
+  sortBtnActive: { backgroundColor: colors.border },
 });

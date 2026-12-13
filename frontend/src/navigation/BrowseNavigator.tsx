@@ -1,4 +1,5 @@
 import React from 'react';
+import { colors } from '@/styles/theme';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { BrowseScreen } from '@/pages/browse/BrowseScreen';
 import { PGDetailScreen } from '@/pages/pg-detail/PGDetailScreen';
@@ -9,7 +10,7 @@ const Stack = createNativeStackNavigator<BrowseStackParamList>();
 
 export function BrowseNavigator() {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
       <Stack.Screen name="BrowseList" component={BrowseScreen} />
       <Stack.Screen name="PgDetail" component={PGDetailScreen} />
       <Stack.Screen

@@ -1,20 +1,32 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors } from '@/styles/theme';
+import { Pressable, StyleSheet } from 'react-native';
+import { colors, radius, space } from '@/styles/theme';
+import { Text } from './Text';
+import { Icon } from './Icon';
+import { focusRing, webCursor, type InteractionState } from './interaction';
 
 interface FilterChipProps {
   label: string;
   onRemove: () => void;
 }
 
+/** An applied filter that can be removed in one tap. */
 export function FilterChip({ label, onRemove }: FilterChipProps) {
   return (
-    <View style={styles.chip}>
-      <Text style={styles.label}>{label}</Text>
-      <Pressable onPress={onRemove} hitSlop={8} accessibilityLabel={`Remove ${label} filter`}>
-        <Text style={styles.remove}>×</Text>
-      </Pressable>
-    </View>
+    <Pressable
+      onPress={onRemove}
+      accessibilityRole="button"
+      accessibilityLabel={`Remove ${label} filter`}
+      style={(state) => {
+        const s = state as InteractionState;
+        return [styles.chip, webCursor, (s.hovered || s.pressed) && styles.active, focusRing(s)];
+      }}
+    >
+      <Text variant="caption" style={styles.label} numberOfLines={1}>
+        {label}
+      </Text>
+      <Icon name="x" size={14} color={colors.primaryDeep} />
+    </Pressable>
   );
 }
 
@@ -22,12 +34,15 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: `${colors.primary}1A`,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
+    gap: space[1],
+    height: 30,
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.primaryTint,
+    paddingLeft: space[3],
+    paddingRight: space[2],
+    borderRadius: radius.full,
   },
-  label: { fontSize: 14, color: colors.primary },
-  remove: { fontSize: 18, color: colors.primary, lineHeight: 20 },
+  active: { backgroundColor: colors.primaryTint },
+  label: { color: colors.primaryDeep },
 });
