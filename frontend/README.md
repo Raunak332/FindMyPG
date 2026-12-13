@@ -4,8 +4,8 @@ React Native (Expo) customer app for Android and iOS.
 
 ## Prerequisites
 
-- Node.js 18+
-- Expo Go or dev client
+- Node.js 22.13+ (or 24.3+) — required by Expo SDK 58
+- A development build (`npx expo run:android` / `npx expo run:ios`, or an EAS development build). Expo Go for SDK 58 may lag the SDK release.
 - Backend running at `http://localhost:8080` (see `../backend/README.md`)
 
 ## Setup
@@ -24,6 +24,12 @@ npm start
 | `EXPO_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key |
 | `EXPO_PUBLIC_CAPTCHA_MOCK` | Set to `test-pass` for local dev without Turnstile |
 | `EXPO_PUBLIC_BIOMETRIC_MOCK` | Set to `true` to skip biometric prompts in dev |
+
+## Platform targets
+
+- Expo SDK 58 / React Native 0.88 / React 19.3 (New Architecture).
+- Android builds target API 36 (Android 16), as required by Google Play since 31 Aug 2026 (Expo's default `targetSdkVersion`).
+- Filters sheet uses `@expo/ui/community/bottom-sheet` (native, `@gorhom/bottom-sheet`-compatible API).
 
 ## Scripts
 

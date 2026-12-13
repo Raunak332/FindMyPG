@@ -9,7 +9,12 @@ import {
   Text,
   View,
 } from 'react-native';
-import { BottomSheetBackdrop, BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
+// Native sheet (SwiftUI / Jetpack Compose) with a @gorhom/bottom-sheet-compatible API.
+import {
+  BottomSheetModal,
+  BottomSheetScrollView,
+  type BottomSheetMethods,
+} from '@expo/ui/community/bottom-sheet';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { pgApi } from '@/api/pg.api';
@@ -26,7 +31,7 @@ type Props = NativeStackScreenProps<SearchStackParamList, 'SearchHome'>;
 
 export function SearchScreen({ navigation, route }: Props) {
   const initialCityId = route.params?.cityId;
-  const sheetRef = useRef<BottomSheetModal>(null);
+  const sheetRef = useRef<BottomSheetMethods>(null);
   const [draft, setDraft] = useState<SearchFilters>({ cityId: initialCityId });
   const [applied, setApplied] = useState<SearchFilters>({ cityId: initialCityId });
   const [sort] = useState(DEFAULT_PG_SORT);
@@ -146,10 +151,10 @@ export function SearchScreen({ navigation, route }: Props) {
           renderItem={renderItem}
           contentContainerStyle={styles.list}
           ListHeaderComponent={<Text style={styles.count}>{data?.pages[0]?.totalElements ?? 0} properties found</Text>}
-          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
+          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
           onEndReached={() => hasNextPage && fetchNextPage()}
           ListEmptyComponent={<EmptyState title="No PGs match your filters" message="Try adjusting your filters." />}
-          ListFooterComponent={isFetchingNextPage ? <ActivityIndicator color={colors.primary} /> : null}
+          ListFooterComponent={isFetchingNextPage ? <ActivityIndicator color={colors.primary} /> : undefined}
         />
       )}
 
@@ -157,7 +162,6 @@ export function SearchScreen({ navigation, route }: Props) {
         ref={sheetRef}
         snapPoints={['75%']}
         enablePanDownToClose
-        backdropComponent={BottomSheetBackdrop}
       >
         <BottomSheetScrollView style={styles.sheet}>
           <Text style={styles.sheetTitle}>Filters</Text>

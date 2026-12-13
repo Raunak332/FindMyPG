@@ -99,7 +99,7 @@ export function RootNavigator() {
         const biometric = await tokenStorage.isBiometricEnabled();
         if (biometric && elapsed > 60_000 && navigationRef.isReady()) {
           const state = navigationRef.getRootState();
-          const routeName = state.routes[state.index]?.name;
+          const routeName = state?.routes[state.index]?.name;
           if (routeName === 'Main') {
             navigationRef.navigate('BiometricLock');
           }

@@ -10,7 +10,7 @@ module.exports = function (api) {
           alias: { '@': './src' },
         },
       ],
-      'react-native-reanimated/plugin',
+      // Reanimated 4 / react-native-worklets plugin is added by babel-preset-expo.
     ],
   };
 };

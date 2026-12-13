@@ -9,7 +9,7 @@ interface OTPInputProps {
 }
 
 export function OTPInput({ value, onChange, disabled }: OTPInputProps) {
-  const refs = useRef<(TextInput | null)[]>([]);
+  const refs = useRef<(React.ComponentRef<typeof TextInput> | null)[]>([]);
 
   const handleChange = (index: number, text: string) => {
     if (!/^\d*$/.test(text)) return;

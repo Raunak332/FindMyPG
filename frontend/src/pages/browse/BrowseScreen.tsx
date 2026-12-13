@@ -74,14 +74,14 @@ export function BrowseScreen({ navigation }: Props) {
           keyExtractor={(item) => item.pgId}
           renderItem={renderItem}
           contentContainerStyle={styles.list}
-          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
+          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
           onEndReached={() => hasNextPage && fetchNextPage()}
           onEndReachedThreshold={0.5}
           ListEmptyComponent={
             <EmptyState title="No PGs listed yet" message="Check back later for new listings." />
           }
           ListFooterComponent={
-            isFetchingNextPage ? <ActivityIndicator style={styles.footer} color={colors.primary} /> : null
+            isFetchingNextPage ? <ActivityIndicator style={styles.footer} color={colors.primary} /> : undefined
           }
         />
       )}

@@ -7,11 +7,6 @@
     "icon": "./src/assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "findmypg",
-    "splash": {
-      "image": "./src/assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0D9488"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.findmypg.app"
@@ -24,6 +19,15 @@
       "package": "com.findmypg.app"
     },
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./src/assets/splash.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#0D9488",
+          "imageWidth": 200
+        }
+      ],
       "expo-secure-store",
       "expo-local-authentication",
       [
