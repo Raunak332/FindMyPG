@@ -60,3 +60,37 @@ model AdminAuditLog {
   @@index([entityType, entityId, createdAt(sort: Desc)], map: "idx_admin_audit_log_entity")
   @@map("admin_audit_log")
 }
+
+/// A PG owner with access to the owner dashboard. Created by an admin from a
+/// mobile number only; PG assignments live in PG Service (`pg_owners`).
+/// Independent of `user_auth`: the same number can also be a customer.
+model OwnerAccount {
+  ownerId     String    @id @default(dbgenerated("gen_random_uuid()")) @map("owner_id") @db.Uuid
+  phoneNumber String    @unique @map("phone_number") @db.VarChar(15)
+  displayName String?   @map("display_name") @db.VarChar(100)
+  isActive    Boolean   @default(true) @map("is_active")
+  createdBy   String    @map("created_by") @db.Uuid
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions OwnerRefreshSession[]
+
+  @@map("owner_accounts")
+}
+
+model OwnerRefreshSession {
+  sessionId  String    @id @default(dbgenerated("gen_random_uuid()")) @map("session_id") @db.Uuid
+  ownerId    String    @map("owner_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  userAgent  String?   @map("user_agent") @db.Text
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  owner OwnerAccount @relation(fields: [ownerId], references: [ownerId], onDelete: Cascade)
+
+  @@index([ownerId], map: "idx_owner_refresh_sessions_owner_id")
+  @@map("owner_refresh_sessions")
+}

@@ -16,6 +16,22 @@ enum RoomType {
   @@map("room_type")
 }
 
+enum PgChangeType {
+  UPDATE_DETAILS
+  NEW_PG
+
+  @@map("pg_change_type")
+}
+
+enum PgChangeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("pg_change_status")
+}
+
 enum PgIdempotencyStatus {
   PROCESSING
   COMPLETED
@@ -61,6 +77,8 @@ model Pg {
   contactName   String   @map("contact_name") @db.VarChar(100)
   contactPhone  String   @map("contact_phone") @db.VarChar(15)
   isActive      Boolean  @default(true) @map("is_active")
+  /// Owner-controlled: a paused listing is hidden from customers but still editable.
+  isPaused      Boolean  @default(false) @map("is_paused")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -69,6 +87,9 @@ model Pg {
   media         PgMedia[]
   amenities     PgAmenity[]
   idempotencyKeys PgIdempotencyKey[]
+  owners          PgOwner[]
+  changeRequests  PgChangeRequest[]
+  auditLogs       PgAuditLog[]
 
   @@index([cityId], map: "idx_pg_city_id")
   @@index([createdAt(sort: Desc)], map: "idx_pg_created_at")
@@ -110,6 +131,7 @@ model PgRoom {
   totalRooms      Int      @map("total_rooms")
   availableRooms  Int      @map("available_rooms")
   monthlyRent     Decimal  @map("monthly_rent") @db.Decimal(10, 2)
+  deposit         Decimal? @db.Decimal(10, 2)
 
   pg Pg @relation(fields: [pgId], references: [pgId], onDelete: Cascade)
 
@@ -135,4 +157,56 @@ model PgIdempotencyKey {
   @@index([createdAt], map: "idx_pg_idempotency_created")
   @@index([pgId], map: "idx_pg_idempotency_pg_id")
   @@map("pg_idempotency_keys")
+}
+
+/// Which owner (Auth `owner_accounts.owner_id`) may manage which PG. Many-to-many.
+model PgOwner {
+  pgId       String   @map("pg_id") @db.Uuid
+  ownerId    String   @map("owner_id") @db.Uuid
+  assignedBy String   @map("assigned_by") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  pg Pg @relation(fields: [pgId], references: [pgId], onDelete: Cascade)
+
+  @@id([pgId, ownerId])
+  @@index([ownerId], map: "idx_pg_owners_owner_id")
+  @@map("pg_owners")
+}
+
+/// Owner edits that need admin approval (name, address, location, contact, photos, new PG).
+model PgChangeRequest {
+  id         String         @id @default(uuid()) @db.Uuid
+  pgId       String?        @map("pg_id") @db.Uuid
+  ownerId    String         @map("owner_id") @db.Uuid
+  type       PgChangeType
+  status     PgChangeStatus @default(PENDING)
+  payload    Json
+  reviewNote String?        @map("review_note") @db.VarChar(500)
+  reviewedBy String?        @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime?      @map("reviewed_at") @db.Timestamptz(6)
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  pg Pg? @relation(fields: [pgId], references: [pgId], onDelete: Cascade)
+
+  @@index([status, createdAt], map: "idx_pg_change_requests_status")
+  @@index([ownerId, createdAt(sort: Desc)], map: "idx_pg_change_requests_owner")
+  @@index([pgId], map: "idx_pg_change_requests_pg_id")
+  @@map("pg_change_requests")
+}
+
+/// Field-level history of every owner/admin change made through the owner dashboard.
+model PgAuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  pgId      String   @map("pg_id") @db.Uuid
+  actorId   String   @map("actor_id") @db.Uuid
+  actorRole String   @map("actor_role") @db.VarChar(20)
+  action    String   @db.VarChar(50)
+  changes   Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  pg Pg @relation(fields: [pgId], references: [pgId], onDelete: Cascade)
+
+  @@index([pgId, createdAt(sort: Desc)], map: "idx_pg_audit_log_pg_id")
+  @@map("pg_audit_log")
 }

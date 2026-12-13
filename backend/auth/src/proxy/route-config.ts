@@ -25,7 +25,8 @@ export function resolveProxyTarget(path: string): ProxyTarget | null {
     path.startsWith('/v1/pgs') ||
     path.startsWith('/v1/cities') ||
     path.startsWith('/v1/amenities') ||
-    path.startsWith('/v1/admin/pg')
+    path.startsWith('/v1/admin/pg') ||
+    path.startsWith('/v1/owner/')
   ) {
     return 'pg';
   }
@@ -61,6 +62,19 @@ export function checkRouteAuthorization(
   userId: string,
   role: string,
 ): void {
+  const isOwnerPath = path.startsWith('/v1/owner/');
+  const ownerMayUse =
+    isOwnerPath || (method === 'POST' && path === '/v1/media/upload');
+  if (
+    (isOwnerPath && role !== USER_ROLE.OWNER) ||
+    (role === USER_ROLE.OWNER && !ownerMayUse)
+  ) {
+    throw new ForbiddenException({
+      code: ErrorCode.FORBIDDEN,
+      message: 'Insufficient permissions',
+    });
+  }
+
   if (requiresAdminRole(method, path) && role !== USER_ROLE.ADMIN) {
     throw new ForbiddenException({
       code: ErrorCode.FORBIDDEN,
@@ -112,7 +126,12 @@ export function requiresCompleteProfile(
   method: string,
   path: string,
   userId: string,
+  role?: string,
 ): boolean {
+  // Owners have no customer profile; their routes are gated by owner tokens.
+  if (role === USER_ROLE.OWNER || path.startsWith('/v1/owner/')) {
+    return false;
+  }
   if (!resolveProxyTarget(path)) {
     return false;
   }
@@ -165,6 +184,31 @@ export function resolveAdminAuditMapping(
         extractEntityId: () => pgUpdate[1] ?? null,
       };
     }
+  }
+
+  const ownerAssign = path.match(
+    /^\/v1\/admin\/pg-owners\/([0-9a-f-]{36})\/pgs\/([0-9a-f-]{36})$/i,
+  );
+  if (ownerAssign && (method === 'PUT' || method === 'DELETE')) {
+    return {
+      action: method === 'PUT' ? 'PG_OWNER_ASSIGN' : 'PG_OWNER_UNASSIGN',
+      entityType: 'pg',
+      extractEntityId: () => ownerAssign[2] ?? null,
+    };
+  }
+
+  const review = path.match(
+    /^\/v1\/admin\/pg-change-requests\/([0-9a-f-]{36})\/(approve|reject)$/i,
+  );
+  if (review && method === 'POST') {
+    return {
+      action:
+        review[2]?.toLowerCase() === 'approve'
+          ? 'PG_CHANGE_APPROVE'
+          : 'PG_CHANGE_REJECT',
+      entityType: 'pg_change_request',
+      extractEntityId: () => review[1] ?? null,
+    };
   }
 
   const roomsPatch = path.match(

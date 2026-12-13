@@ -6,6 +6,8 @@ import {
   ACCESS_TOKEN_TTL_SEC,
   JWT_AUD,
   JWT_ISS,
+  JWT_OWNER_AUD,
+  USER_ROLE,
   UserRole,
 } from '../common/constants';
 
@@ -52,11 +54,53 @@ export class AuthJwtService {
       issuer: JWT_ISS,
       audience: JWT_AUD,
     });
+    if (payload.role === USER_ROLE.OWNER) {
+      throw new Error('Owner role is not valid on API tokens');
+    }
     return {
       userId: payload.userId,
       role: payload.role,
       jti: payload.jti,
       exp: (payload as AccessTokenPayload & { exp: number }).exp,
+    };
+  }
+
+  /** Owner-dashboard token: different audience (and optionally secret), role OWNER. */
+  signOwnerAccessToken(ownerId: string): { accessToken: string; jti: string; expiresIn: number } {
+    const jti = randomBytes(16).toString('hex');
+    const accessToken = this.jwtService.sign(
+      {
+        sub: ownerId,
+        ownerId,
+        role: USER_ROLE.OWNER,
+        iss: JWT_ISS,
+        aud: JWT_OWNER_AUD,
+        jti,
+      },
+      { secret: ownerSecret(), expiresIn: ACCESS_TOKEN_TTL_SEC },
+    );
+    return { accessToken, jti, expiresIn: ACCESS_TOKEN_TTL_SEC };
+  }
+
+  verifyOwnerAccessToken(token: string): VerifiedAccessToken {
+    const payload = this.jwtService.verify<{
+      ownerId: string;
+      role: string;
+      jti: string;
+      exp: number;
+    }>(token, {
+      secret: ownerSecret(),
+      issuer: JWT_ISS,
+      audience: JWT_OWNER_AUD,
+    });
+    if (payload.role !== USER_ROLE.OWNER || !payload.ownerId) {
+      throw new Error('Not an owner token');
+    }
+    return {
+      userId: payload.ownerId,
+      role: USER_ROLE.OWNER,
+      jti: payload.jti,
+      exp: payload.exp,
     };
   }
 
@@ -86,4 +130,9 @@ export class AuthJwtService {
   generateOtp(): string {
     return String(randomInt(100000, 1000000));
   }
+}
+
+function ownerSecret(): string {
+  const env = getEnv();
+  return env.OWNER_JWT_SECRET ?? env.JWT_SECRET;
 }

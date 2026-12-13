@@ -66,41 +66,11 @@ export class PgService {
         }
       }
 
-      const phone = normalizeContactPhone(dto.contactPhone);
-      const pg = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.pg.create({
-          data: {
-            pgName: dto.pgName,
-            pgDescription: dto.pgDescription,
-            address: dto.address,
-            cityId: dto.cityId,
-            latitude: dto.latitude,
-            longitude: dto.longitude,
-            contactName: dto.contactName,
-            contactPhone: phone,
-            rooms: {
-              create: dto.rooms.map((room) => ({
-                roomType: room.roomType as RoomType,
-                totalRooms: room.totalRooms,
-                availableRooms: room.availableRooms,
-                monthlyRent: room.monthlyRent,
-              })),
-            },
-            amenities: {
-              create: dto.amenityIds.map((amenityId) => ({ amenityId })),
-            },
-            media: {
-              create: mediaIds.map((mediaId, index) => ({
-                mediaId,
-                sortOrder: index,
-              })),
-            },
-          },
-        });
-        return created;
-      });
+      const pg = await this.insertPg(dto, mediaIds);
 
-      const response = await this.getDetail(pg.pgId, requestId);
+      const response = await this.getDetail(pg.pgId, requestId, {
+        includePaused: true,
+      });
       await this.idempotency.complete(
         admin.userId,
         key,
@@ -126,6 +96,73 @@ export class PgService {
         message: 'Failed to create PG listing',
       });
     }
+  }
+
+  /**
+   * Validates and creates a PG without idempotency bookkeeping. Used when an
+   * admin approves an owner's "new PG" request. Media must already be linked
+   * by the caller (see `linkMedia`).
+   */
+  async createPgFromApprovedRequest(
+    dto: CreatePgDto,
+    requestId?: string,
+  ): Promise<string> {
+    this.validateRooms(dto.rooms);
+    await this.validateCityAndAmenities(dto.cityId, dto.amenityIds);
+    const mediaIds = dto.mediaIds ?? [];
+    const linked: string[] = [];
+    try {
+      if (mediaIds.length > 0) {
+        await this.mediaClient.validateAllExist(mediaIds, requestId);
+        for (const mediaId of mediaIds) {
+          await this.mediaClient.link(mediaId, requestId);
+          linked.push(mediaId);
+        }
+      }
+      const pg = await this.insertPg(dto, mediaIds);
+      return pg.pgId;
+    } catch (error) {
+      for (const mediaId of linked) {
+        await this.mediaClient.unlink(mediaId, requestId);
+      }
+      throw error;
+    }
+  }
+
+  private async insertPg(dto: CreatePgDto, mediaIds: string[]) {
+    const phone = normalizeContactPhone(dto.contactPhone);
+    return this.prisma.$transaction(async (tx) => {
+      return tx.pg.create({
+        data: {
+          pgName: dto.pgName,
+          pgDescription: dto.pgDescription,
+          address: dto.address,
+          cityId: dto.cityId,
+          latitude: dto.latitude,
+          longitude: dto.longitude,
+          contactName: dto.contactName,
+          contactPhone: phone,
+          rooms: {
+            create: dto.rooms.map((room) => ({
+              roomType: room.roomType as RoomType,
+              totalRooms: room.totalRooms,
+              availableRooms: room.availableRooms,
+              monthlyRent: room.monthlyRent,
+              deposit: room.deposit,
+            })),
+          },
+          amenities: {
+            create: dto.amenityIds.map((amenityId) => ({ amenityId })),
+          },
+          media: {
+            create: mediaIds.map((mediaId, index) => ({
+              mediaId,
+              sortOrder: index,
+            })),
+          },
+        },
+      });
+    });
   }
 
   async updatePg(
@@ -241,11 +278,13 @@ export class PgService {
                 totalRooms: room.totalRooms,
                 availableRooms: room.availableRooms,
                 monthlyRent: room.monthlyRent,
+                deposit: room.deposit,
               },
               update: {
                 totalRooms: room.totalRooms,
                 availableRooms: room.availableRooms,
                 monthlyRent: room.monthlyRent,
+                ...(room.deposit !== undefined ? { deposit: room.deposit } : {}),
               },
             });
           }
@@ -270,7 +309,7 @@ export class PgService {
         await this.mediaClient.unlink(mediaId, requestId);
       }
 
-      return this.getDetail(pgId, requestId);
+      return this.getDetail(pgId, requestId, { includePaused: true });
     } catch (error) {
       for (const mediaId of linked) {
         await this.mediaClient.unlink(mediaId, requestId);
@@ -318,18 +357,24 @@ export class PgService {
     }
 
     const rooms = await this.prisma.pgRoom.findMany({ where: { pgId } });
-    return rooms.map((room) => ({
-      roomId: room.roomId,
-      roomType: room.roomType,
-      totalRooms: room.totalRooms,
-      availableRooms: room.availableRooms,
-      monthlyRent: Math.round(Number(room.monthlyRent)),
-    }));
+    return rooms.map(toRoomResponse);
   }
 
-  async getDetail(pgId: string, requestId?: string): Promise<PgDetailResponseDto> {
+  /**
+   * Customer-facing callers must leave `includePaused` false so a paused
+   * listing 404s exactly like a missing one. Admin and owner views pass true.
+   */
+  async getDetail(
+    pgId: string,
+    requestId?: string,
+    options: { includePaused?: boolean } = {},
+  ): Promise<PgDetailResponseDto> {
     const pg = await this.prisma.pg.findFirst({
-      where: { pgId, isActive: true },
+      where: {
+        pgId,
+        isActive: true,
+        ...(options.includePaused ? {} : { isPaused: false }),
+      },
       include: {
         city: true,
         rooms: true,
@@ -386,16 +431,30 @@ export class PgService {
         amenityId: row.amenityId,
         name: row.amenity.name,
       })),
-      rooms: pg.rooms.map((room) => ({
-        roomId: room.roomId,
-        roomType: room.roomType,
-        totalRooms: room.totalRooms,
-        availableRooms: room.availableRooms,
-        monthlyRent: Math.round(Number(room.monthlyRent)),
-      })),
+      rooms: sortRooms(pg.rooms).map(toRoomResponse),
+      isPaused: pg.isPaused,
       createdAt: pg.createdAt.toISOString(),
       updatedAt: pg.updatedAt.toISOString(),
     };
+  }
+
+  async validateCity(cityId: number): Promise<void> {
+    const city = await this.prisma.city.findFirst({
+      where: { cityId, isActive: true },
+    });
+    if (!city) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'cityId is invalid or inactive',
+        details: [{ field: 'cityId', message: 'Unknown or inactive city' }],
+      });
+    }
+  }
+
+  validateRoomsPublic(
+    rooms: { totalRooms: number; availableRooms: number }[],
+  ): void {
+    this.validateRooms(rooms);
   }
 
   private async findActivePgOrThrow(pgId: string) {
@@ -438,20 +497,7 @@ export class PgService {
     await this.validateAmenities(amenityIds);
   }
 
-  private async validateCity(cityId: number): Promise<void> {
-    const city = await this.prisma.city.findFirst({
-      where: { cityId, isActive: true },
-    });
-    if (!city) {
-      throw new BadRequestException({
-        code: ErrorCode.VALIDATION_ERROR,
-        message: 'cityId is invalid or inactive',
-        details: [{ field: 'cityId', message: 'Unknown or inactive city' }],
-      });
-    }
-  }
-
-  private async validateAmenities(amenityIds: number[]): Promise<void> {
+  async validateAmenities(amenityIds: number[]): Promise<void> {
     if (amenityIds.length > MAX_PG_AMENITIES) {
       throw new BadRequestException({
         code: ErrorCode.VALIDATION_ERROR,
@@ -492,4 +538,33 @@ export class PgService {
   ): string | undefined {
     return this.headerValue(headers, IDEMPOTENCY_KEY_HEADER);
   }
+}
+
+const ROOM_ORDER: Record<string, number> = { SINGLE: 0, DOUBLE: 1, TRIPLE: 2 };
+
+export function sortRooms<T extends { roomType: string }>(rooms: T[]): T[] {
+  return [...rooms].sort(
+    (a, b) => (ROOM_ORDER[a.roomType] ?? 9) - (ROOM_ORDER[b.roomType] ?? 9),
+  );
+}
+
+export function toRoomResponse(room: {
+  roomId: string;
+  roomType: string;
+  totalRooms: number;
+  availableRooms: number;
+  monthlyRent: unknown;
+  deposit: unknown;
+}) {
+  return {
+    roomId: room.roomId,
+    roomType: room.roomType as PgDetailResponseDto['rooms'][number]['roomType'],
+    totalRooms: room.totalRooms,
+    availableRooms: room.availableRooms,
+    monthlyRent: Math.round(Number(room.monthlyRent)),
+    deposit:
+      room.deposit === null || room.deposit === undefined
+        ? null
+        : Math.round(Number(room.deposit)),
+  };
 }

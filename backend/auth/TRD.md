@@ -173,10 +173,34 @@ open http://localhost:8080/docs
 curl -s http://localhost:8080/docs-json | head
 ```
 
+## 12. Owner dashboard (`src/owners/`)
+
+PG owners sign in to a separate web app (`owner-dashboard/` at the repo root). Owners are **not** `user_auth` rows and never hold the `ADMIN`/`CUSTOMER` roles.
+
+**Tables:** `owner_accounts` (`owner_id`, unique `phone_number`, `display_name`, `is_active`, `created_by`, `last_login_at`) and `owner_refresh_sessions` (same shape as `refresh_sessions`, 7-day TTL, rotation with reuse detection).
+
+**Admin endpoints** (customer/admin token, role `ADMIN`; written to `admin_audit_log`):
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/v1/admin/owners` | `{ phoneNumber, displayName? }`. Mobile number only; no PG needed. 409 `OWNER_ALREADY_EXISTS` |
+| GET | `/v1/admin/owners?q=&page=&size=` | Search by number digits or name |
+| GET | `/v1/admin/owners/:ownerId` | |
+| PATCH | `/v1/admin/owners/:ownerId` | `{ displayName?, isActive? }`. Deactivating revokes refresh sessions; the guard refuses access tokens on the next request |
+
+PG assignment is owned by PG Service (`/v1/admin/pg-owners/*`, proxied).
+
+**Owner login** (`/v1/owner-auth/*`): `otp/send` only sends to an **active** owner (else 404 `OWNER_NOT_REGISTERED`, after rate limits), OTP intent `OWNER_LOGIN` so customer OTPs can't be reused; `otp/verify` → `{ ownerId, accessToken, refreshToken, expiresIn, owner }`; `refresh`; `logout`; `me`.
+
+**Owner JWT:** `aud = findmypg-owner-dashboard`, `role = OWNER`, `ownerId` claim, signed with `OWNER_JWT_SECRET` (falls back to `JWT_SECRET`; set it separately in prod). 15-minute access tokens.
+
+**Gateway rules** (`tokenScopeFor` in `jwt-auth.guard.ts`): `/v1/owner/*` and `/v1/owner-auth/*` accept owner tokens only; every other route refuses them, except `POST /v1/media/upload` (owners upload listing photos). For owner tokens the guard checks `owner_accounts.is_active` on every request. `/v1/owner/*` is proxied to PG Service with `X-User-Id = ownerId`, `X-User-Role = OWNER` and skips the customer profile gate.
+
 ## Change Log
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.3 | 2026-12-13 | Owner dashboard: owner accounts, owner OTP login and JWT audience, admin owner endpoints, owner/admin proxy routes (§12) |
 | 1.2 | 2026-12-13 | Self-service account deletion `DELETE /v1/users/me` (`src/account/`) |
 | 1.1 | 2026-06-30 | Phase 6 — OpenAPI aggregation at `/docs`, downstream merge from `/docs-json` |
 | 1.0 | 2026-06-30 | Initial sub-doc — Phase 5 Auth Service |

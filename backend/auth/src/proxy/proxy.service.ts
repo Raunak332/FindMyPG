@@ -82,7 +82,7 @@ export class ProxyService {
 
     checkRouteAuthorization(req.method, path, user.userId, user.role);
 
-    if (requiresCompleteProfile(req.method, path, user.userId)) {
+    if (requiresCompleteProfile(req.method, path, user.userId, user.role)) {
       const requestId = req.headers[REQUEST_ID_HEADER];
       const hasProfile = await this.usersClient.hasCompleteProfile(
         user.userId,

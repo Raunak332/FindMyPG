@@ -217,6 +217,7 @@ export class PgSearchService {
         FROM pg p
         INNER JOIN pg_rooms r ON r.pg_id = p.pg_id
         WHERE p.is_active = TRUE
+          AND p.is_paused = FALSE
           AND (${filters.cityId}::int IS NULL OR p.city_id = ${filters.cityId})
         GROUP BY p.pg_id, p.pg_name, p.city_id, p.address, p.created_at
       ),
@@ -280,6 +281,7 @@ export class PgSearchService {
         FROM pg p
         INNER JOIN pg_rooms r ON r.pg_id = p.pg_id
         WHERE p.is_active = TRUE
+          AND p.is_paused = FALSE
           AND ($1::int IS NULL OR p.city_id = $1)
         GROUP BY p.pg_id, p.pg_name, p.city_id, p.address, p.created_at
       ),

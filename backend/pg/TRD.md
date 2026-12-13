@@ -192,8 +192,36 @@ curl http://localhost:8084/v1/cities \
 pnpm test
 ```
 
+## 13. Owner dashboard (`src/owner/`)
+
+Multi-tenant scoping: each owner is a tenant. Every `/v1/owner/*` handler takes the ownerId from `X-User-Id` (set by the gateway from the owner JWT, never from the body) and filters through `pg_owners`. A PG the owner isn't assigned to returns **404**, exactly like a missing PG.
+
+**Schema** (migration `20261213190000_owner_dashboard`):
+- `pg.is_paused`: paused PGs are excluded from browse, search and customer detail (404). Search cache is cleared on owner edits and approvals.
+- `pg_rooms.deposit` (nullable), also returned on room objects.
+- `pg_owners (pg_id, owner_id, assigned_by, assigned_at)`: many-to-many.
+- `pg_change_requests`: `UPDATE_DETAILS` / `NEW_PG`, status `PENDING → APPROVED | REJECTED | CANCELLED`, JSON payload. Partial unique index allows one pending details change per PG.
+- `pg_audit_log`: field-level history `{ fields: [{field, old, new}], meta }` for owner edits, requests, approvals and assignments.
+
+**Owner endpoints** (role `OWNER`):
+
+| Method | Path | Applies |
+|---|---|---|
+| GET | `/v1/owner/reference` | Cities + amenities |
+| GET | `/v1/owner/pgs` · `/v1/owner/pgs/:pgId` | Summaries / detail incl. paused + pending change |
+| PATCH | `/v1/owner/pgs/:pgId/rooms` | **Live**: rent, deposit, total/available per room type (new room types allowed) |
+| PUT | `/v1/owner/pgs/:pgId/amenities` | **Live** |
+| PUT | `/v1/owner/pgs/:pgId/pause` | **Live** `{ paused }` |
+| POST | `/v1/owner/pgs/:pgId/change-requests` | **Needs approval**: name, description, address, city, lat/long, contact, `images {add, remove}` (409 if one is pending) |
+| POST | `/v1/owner/change-requests` | **Needs approval**: new PG |
+| GET / DELETE | `/v1/owner/change-requests[/:id]` | My requests / cancel pending |
+| GET | `/v1/owner/pgs/:pgId/audit` | History |
+
+**Admin endpoints** (role `ADMIN`): `GET /v1/admin/pg?q=` (PG picker, includes paused), `GET /v1/admin/pg/:pgId/audit`, `GET /v1/admin/pg-owners/summary?ownerIds=`, `GET /v1/admin/pg-owners/:ownerId/pgs`, `PUT|DELETE /v1/admin/pg-owners/:ownerId/pgs/:pgId`, `GET /v1/admin/pg-change-requests[?status=]`, `GET /v1/admin/pg-change-requests/:id` (with photo URLs), `POST .../:id/approve` (applies via `updatePg` / creates the PG and assigns the requester), `POST .../:id/reject { note? }`. Approve/reject claim the row atomically, so a request can't be applied twice.
+
 ## Change Log
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.1 | 2026-12-13 | Owner dashboard: pause, deposit, owner assignments, change requests, audit log (§13). `UpdatePgDto` lat/long accept decimals |
 | 1.0 | 2026-06-30 | Initial sub-doc — Phase 4 PG Service |

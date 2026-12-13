@@ -7,6 +7,7 @@ import { getEnv } from './common/config/env.schema';
 import { MetricsInterceptor } from './common/metrics.interceptor';
 import { HealthModule } from './health/health.module';
 import { PgModule } from './pg/pg.module';
+import { OwnerModule } from './owner/owner.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { ReferenceModule } from './reference/reference.module';
@@ -31,6 +32,7 @@ import { ReferenceModule } from './reference/reference.module';
     HealthModule,
     ReferenceModule,
     PgModule,
+    OwnerModule,
   ],
   providers: [
     {

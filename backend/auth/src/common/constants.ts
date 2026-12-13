@@ -8,12 +8,18 @@ export const AUTHORIZATION_HEADER = 'authorization';
 export const USER_ROLE = {
   ADMIN: 'ADMIN',
   CUSTOMER: 'CUSTOMER',
+  /** Owner-dashboard identity. Only ever carried by owner-audience tokens. */
+  OWNER: 'OWNER',
 } as const;
 
 export type UserRole = (typeof USER_ROLE)[keyof typeof USER_ROLE];
 
 export const JWT_ISS = 'findmypg-auth';
 export const JWT_AUD = 'findmypg-api';
+/** Audience of owner-dashboard tokens. Customer/admin tokens never carry it. */
+export const JWT_OWNER_AUD = 'findmypg-owner-dashboard';
+export const OWNER_OTP_INTENT = 'OWNER_LOGIN';
+export const OWNER_REFRESH_TOKEN_TTL_DAYS = 7;
 export const ACCESS_TOKEN_TTL_SEC = 900;
 export const REFRESH_TOKEN_TTL_DAYS = 30;
 export const OTP_TTL_SEC = 300;

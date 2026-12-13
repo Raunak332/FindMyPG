@@ -62,6 +62,23 @@ export class ProxyController {
     );
   }
 
+  @All([
+    'v1/owner/*',
+    'v1/admin/pg-owners/*',
+    'v1/admin/pg-change-requests',
+    'v1/admin/pg-change-requests/*',
+  ])
+  proxyOwnerDashboard(
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ) {
+    return this.proxyService.forward(
+      req,
+      reply,
+      (req as AuthenticatedRequest).user,
+    );
+  }
+
   @All(['v1/admin/pg', 'v1/admin/pg/*'])
   proxyAdminPg(
     @Req() req: FastifyRequest,
