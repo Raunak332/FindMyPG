@@ -48,6 +48,7 @@ enforced by the TRD and the contract tests — not by a shared dependency.
 | 4 | Done | **`pg/`** — listings, search (CTE + Redis cache), admin CRUD, Media S2S, health/metrics, Jest suite ([`pg/TRD.md`](./pg/TRD.md)) |
 | 5 | Done | **`auth/`** — OTP/JWT, refresh sessions, reverse proxy, admin audit, bootstrap CLI, Jest suite ([`auth/TRD.md`](./auth/TRD.md)) |
 | 6 | Done | **OpenAPI aggregation** at `http://localhost:8080/docs` ([`auth/TRD.md` §9](./auth/TRD.md)) |
+| 7 | Done | **Owner dashboard backend**: owner accounts + owner OTP/JWT ([`auth/TRD.md` §12](./auth/TRD.md)), owner-scoped PG endpoints, assignments, approvals, audit ([`pg/TRD.md` §13](./pg/TRD.md)); web app in [`../owner-dashboard`](../owner-dashboard/README.md) |
 
 ## Prerequisites
 
