@@ -24,13 +24,7 @@ import { AuthJwtService } from '../auth/jwt.service';
 import { MockCaptchaProvider } from '../auth/captcha/mock.provider';
 import { TurnstileCaptchaProvider } from '../auth/captcha/turnstile.provider';
 import type { CaptchaProvider } from '../auth/captcha/captcha-provider.interface';
-import { MockSmsProvider } from '../auth/sms/mock.provider';
-import {
-  GupshupSmsProvider,
-  Msg91SmsProvider,
-  TwilioSmsProvider,
-} from '../auth/sms/stub.providers';
-import type { SmsProvider } from '../auth/sms/sms-provider.interface';
+import { OtpSenderService } from '../auth/sms/otp-sender.service';
 import type { OwnerOtpSendDto, OwnerOtpVerifyDto } from './owners.dto';
 
 /**
@@ -41,7 +35,6 @@ import type { OwnerOtpSendDto, OwnerOtpVerifyDto } from './owners.dto';
 @Injectable()
 export class OwnerAuthService {
   private readonly captcha: CaptchaProvider;
-  private readonly sms: SmsProvider;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -49,22 +42,11 @@ export class OwnerAuthService {
     private readonly jwt: AuthJwtService,
     mockCaptcha: MockCaptchaProvider,
     turnstileCaptcha: TurnstileCaptchaProvider,
-    mockSms: MockSmsProvider,
-    gupshupSms: GupshupSmsProvider,
-    msg91Sms: Msg91SmsProvider,
-    twilioSms: TwilioSmsProvider,
+    private readonly sms: OtpSenderService,
   ) {
     const env = getEnv();
     this.captcha =
       env.CAPTCHA_PROVIDER === 'turnstile' ? turnstileCaptcha : mockCaptcha;
-    this.sms =
-      env.SMS_PROVIDER === 'gupshup'
-        ? gupshupSms
-        : env.SMS_PROVIDER === 'msg91'
-          ? msg91Sms
-          : env.SMS_PROVIDER === 'twilio'
-            ? twilioSms
-            : mockSms;
   }
 
   async sendOtp(dto: OwnerOtpSendDto, req: FastifyRequest) {

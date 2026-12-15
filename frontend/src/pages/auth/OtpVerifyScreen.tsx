@@ -166,7 +166,7 @@ export function OtpVerifyScreen({ navigation, route }: Props) {
       subtitle={
         <View style={styles.subtitleRow}>
           <Text variant="body" tone="secondary">
-            {otpSent ? 'Sent by SMS to ' : 'We’ll text a code to '}
+            {otpSent ? 'Sent on WhatsApp to ' : 'We’ll send a code on WhatsApp to '}
             <Text variant="bodyStrong">{displayPhone}</Text>
           </Text>
           {changeNumber}
