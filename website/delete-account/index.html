@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delete your account · FindMyPG</title>
+  <meta name="description" content="How to delete your FindMyPG account and personal data, in the app, on this page or by email, and what is deleted or kept.">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></span>
+      FindMyPG
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="/privacy/">Privacy</a>
+      <a href="/delete-account/" aria-current="page">Delete account</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <p class="overline">FindMyPG account</p>
+  <h1>Delete your account</h1>
+  <p class="lead">You can delete your FindMyPG account and the personal data linked to it at any time. This page is run by FindMyPG, the developer of the FindMyPG app on Google Play.</p>
+
+  <h2 id="in-app">Option 1: Delete in the app</h2>
+  <ol class="steps">
+    <li>Open the FindMyPG app and log in with your mobile number.</li>
+    <li>Go to the <strong>Profile</strong> tab.</li>
+    <li>Scroll to the bottom and tap <strong>Delete account</strong>.</li>
+    <li>Confirm. Your account is deleted straight away and you are logged out on every device.</li>
+  </ol>
+
+  <h2 id="web">Option 2: Delete on this page</h2>
+  <p>No app needed. We send a one-time password (OTP) to your registered mobile number to confirm it is you.</p>
+
+  <div class="card" id="delete-flow">
+    <noscript>
+      <div class="callout">This form needs JavaScript. You can also delete your account in the app, or by email (option 3 below).</div>
+    </noscript>
+
+    <div id="flow-unavailable" hidden>
+      <div class="callout">Online deletion is not available right now. Please use the app, or email us (option 3 below) and we will delete your account within 7 days.</div>
+    </div>
+
+    <!-- Step 1: phone number -->
+    <form id="step-phone" hidden novalidate>
+      <div class="field">
+        <label for="phone">Registered mobile number</label>
+        <div class="input-row">
+          <span class="prefix">+91</span>
+          <input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="10" placeholder="10-digit number" required>
+        </div>
+      </div>
+      <div id="captcha" class="field" hidden></div>
+      <p class="error" id="phone-error" role="alert"></p>
+      <div class="btn-row">
+        <button class="btn btn-primary" type="submit" id="send-otp">Send OTP</button>
+      </div>
+    </form>
+
+    <!-- Step 2: OTP -->
+    <form id="step-otp" hidden novalidate>
+      <p>If <strong id="otp-phone"></strong> has a FindMyPG account, we have sent it a 6-digit code by SMS. The code is valid for 5 minutes.</p>
+      <p class="hint">No SMS after a minute? Check the number. If it was never registered with FindMyPG, there is no account to delete.</p>
+      <div class="field">
+        <label for="otp">One-time password</label>
+        <div class="input-row">
+          <input id="otp" name="otp" class="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="------" required>
+        </div>
+      </div>
+      <p class="error" id="otp-error" role="alert"></p>
+      <div class="btn-row">
+        <button class="btn btn-primary" type="submit" id="verify-otp">Verify</button>
+        <button class="btn btn-text" type="button" id="change-number">Change number or resend code</button>
+      </div>
+    </form>
+
+    <!-- Step 3: confirm -->
+    <form id="step-confirm" hidden novalidate>
+      <div class="callout warn"><strong>This cannot be undone.</strong> Your profile, photo and login sessions will be permanently deleted. If you sign up again later with the same number, you will start with a new, empty account.</div>
+      <label class="check"><input type="checkbox" id="confirm-check"> <span>I understand that my FindMyPG account for <strong id="confirm-phone"></strong> will be permanently deleted.</span></label>
+      <p class="error" id="confirm-error" role="alert"></p>
+      <div class="btn-row">
+        <button class="btn btn-danger" type="submit" id="confirm-delete" disabled>Delete my account</button>
+        <button class="btn btn-outline" type="button" id="cancel-delete">Cancel</button>
+      </div>
+    </form>
+
+    <!-- Done -->
+    <div id="step-done" hidden>
+      <div class="callout ok"><strong>Your account has been deleted.</strong> You have been logged out on every device. Your profile photo file is permanently removed within 48 hours.</div>
+      <p style="margin:0">You can uninstall the app. If you need anything else, email <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>.</p>
+    </div>
+
+    <!-- Cancelled -->
+    <div id="step-cancelled" hidden>
+      <div class="callout">Nothing was deleted, and we have logged you out of this page.</div>
+    </div>
+  </div>
+
+  <h2 id="email">Option 3: Ask us by email</h2>
+  <p>Email <a href="mailto:{{CONTACT_EMAIL}}?subject=Delete%20my%20FindMyPG%20account">{{CONTACT_EMAIL}}</a> with the subject &ldquo;Delete my FindMyPG account&rdquo; and your registered mobile number. To make sure the request is really from you, we will call or send an OTP to that number before deleting anything. We complete email requests within 7 days and reply to confirm.</p>
+
+  <h2 id="what-is-deleted">What is deleted and what is kept</h2>
+  <div class="grid-2">
+    <div class="card">
+      <h3 style="margin-top:0">Deleted immediately</h3>
+      <ul style="margin:0">
+        <li>Your mobile number and login account</li>
+        <li>Your name, age and profile</li>
+        <li>The link to your profile photo</li>
+        <li>All login sessions on every device</li>
+        <li>Any pending OTP for your number</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Removed later or kept for a limited time</h3>
+      <ul style="margin:0">
+        <li><strong>Profile photo file</strong>: permanently removed from storage within 48 hours.</li>
+        <li><strong>Already-issued access tokens</strong>: stop working within 15 minutes.</li>
+        <li><strong>Server and security logs</strong> (may include your user ID and IP address): kept up to 30 days, then deleted.</li>
+        <li><strong>Database backups</strong>: overwritten within 30 days. We never restore deleted accounts from backups.</li>
+        <li><strong>SMS delivery records</strong> held by our SMS provider: kept as long as telecom rules require.</li>
+        <li>Anything we must keep by law, for example in response to a court order.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="owners">PG owners</h2>
+  <p>Owner dashboard accounts and PG listings are managed separately. To close your owner account or remove a listing, email <a href="mailto:{{CONTACT_EMAIL}}?subject=Remove%20my%20PG%20listing">{{CONTACT_EMAIL}}</a> with your registered number. We take the public listing down within 72 hours. See the <a href="/privacy/#owners">privacy policy</a> for what we keep.</p>
+
+  <h2 id="questions">Questions</h2>
+  <p>Read our <a href="/privacy/">privacy policy</a> or contact our Grievance Officer, {{GRIEVANCE_OFFICER_NAME}}, at <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <span>&copy; 2026 FindMyPG. A listing platform for PGs in India.</span>
+    <span><a href="/privacy/">Privacy policy</a> &middot; <a href="/delete-account/">Delete your account</a> &middot; <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a></span>
+  </div>
+</footer>
+<script src="/assets/config.js"></script>
+<script src="/assets/delete-account.js"></script>
+</body>
+</html>
