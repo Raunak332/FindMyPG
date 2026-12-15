@@ -19,11 +19,18 @@ Code: `backend/auth/src/auth/sms/` (`whatsapp-cloud.provider.ts`, chosen in
 2. **Developer app.** At developers.facebook.com create an app of type
    **Business**, link it to the portfolio, and add the **WhatsApp** product.
    This creates a WhatsApp Business Account (WABA) and a free test number.
-3. **A phone number.** In WhatsApp Manager > Phone numbers, add a real number
-   that can receive an SMS or call for verification and is **not** already
-   registered on the WhatsApp or WhatsApp Business app (delete it from the app
-   first if it is). Set the display name to "FindMyPG" (Meta reviews it).
-   Copy the number's **Phone number ID** (a long numeric id, not the number).
+3. **A phone number.**
+   - **For now (testing):** use the free **test number** Meta creates in the
+     app's WhatsApp > API Setup page. Its **Phone number ID** is shown there.
+     It can only message up to 5 recipient numbers that you add and verify on
+     that page (add your own number and any testers). No payment needed.
+   - **For launch:** buy a new SIM for FindMyPG. In WhatsApp Manager > Phone
+     numbers, add it (it must receive an SMS or call for verification and must
+     **not** be on the WhatsApp or WhatsApp Business app). Set the display
+     name to "FindMyPG" (Meta reviews it). Then switch
+     `WHATSAPP_PHONE_NUMBER_ID` to the new number's ID; nothing else changes.
+   - Don't use your personal number: once a number is on the Cloud API it
+     stops working in the WhatsApp app on your phone.
 4. **Payment method.** In WhatsApp Manager > Settings > Payment methods add a
    card. Authentication messages are charged per delivered message.
 5. **Authentication template.** WhatsApp Manager > Message templates > Create:
