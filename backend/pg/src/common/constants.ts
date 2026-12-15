@@ -41,3 +41,9 @@ export type AvailabilityFilterValue =
 
 export const INDIAN_PHONE_E164 = /^\+91[6-9]\d{9}$/;
 export const INDIAN_PHONE_LOCAL = /^[6-9]\d{9}$/;
+
+/** Upper bounds for listing numbers (DB columns are Decimal(10,2) and Int). */
+export const MAX_MONTHLY_RENT = 1_000_000;
+export const MAX_DEPOSIT = 10_000_000;
+export const MAX_ROOMS_PER_TYPE = 10_000;
+export const MAX_PG_DESCRIPTION_LENGTH = 5000;

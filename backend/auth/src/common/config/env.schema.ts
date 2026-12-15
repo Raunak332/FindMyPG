@@ -32,6 +32,19 @@ export const envSchema = z.object({
   SMS_HOURLY_CAP: z.coerce.number().int().positive().default(2000),
   SMS_DAILY_CAP: z.coerce.number().int().positive().default(20000),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
+  /**
+   * Comma-separated browser origins allowed to call the API (owner dashboard,
+   * public website). Native apps send no Origin and are unaffected. Unset in
+   * development = any origin; unset in production = no browser origins.
+   */
+  CORS_ORIGINS: z.string().optional(),
+  /** Production only: /metrics requires header `x-metrics-token` with this value. */
+  METRICS_TOKEN: z.string().min(16).optional(),
+  /** Serve Swagger UI at /docs. Defaults to on outside production. */
+  ENABLE_API_DOCS: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === 'true')),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
@@ -39,6 +52,28 @@ export const envSchema = z.object({
     .enum(['development', 'production', 'test'])
     .default('development'),
 }).superRefine((env, ctx) => {
+  const fail = (path: string, message: string) =>
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+
+  if (env.NODE_ENV === 'production') {
+    // Mock providers log OTPs and accept a fixed CAPTCHA token: never in prod.
+    if (env.SMS_PROVIDER === 'mock') {
+      fail('SMS_PROVIDER', 'SMS_PROVIDER=mock is not allowed in production');
+    }
+    if (env.CAPTCHA_PROVIDER !== 'turnstile') {
+      fail('CAPTCHA_PROVIDER', 'CAPTCHA_PROVIDER must be turnstile in production');
+    }
+    if (env.CAPTCHA_PROVIDER === 'turnstile' && !env.TURNSTILE_SECRET_KEY) {
+      fail('TURNSTILE_SECRET_KEY', 'TURNSTILE_SECRET_KEY is required in production');
+    }
+    if (!env.OWNER_JWT_SECRET || env.OWNER_JWT_SECRET === env.JWT_SECRET) {
+      fail('OWNER_JWT_SECRET', 'OWNER_JWT_SECRET must be set and differ from JWT_SECRET in production');
+    }
+    if (env.INTERNAL_SERVICE_KEY.length < 32) {
+      fail('INTERNAL_SERVICE_KEY', 'INTERNAL_SERVICE_KEY must be at least 32 characters in production');
+    }
+  }
+
   if (env.SMS_PROVIDER !== 'whatsapp') return;
   for (const key of ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'] as const) {
     if (!env[key]) {

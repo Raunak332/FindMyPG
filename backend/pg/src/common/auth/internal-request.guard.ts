@@ -9,6 +9,7 @@ import {
   USER_ROLE_HEADER,
 } from '../constants';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import { safeEqual } from '../safe-equal';
 import type { AuthenticatedUser } from './current-user.decorator';
 
 export interface RequestWithUser extends FastifyRequest {
@@ -31,7 +32,7 @@ export class InternalRequestGuard implements CanActivate {
     if (!skipInternalKey) {
       const internalKey = request.headers[INTERNAL_SERVICE_KEY_HEADER];
 
-      if (!internalKey || internalKey !== getEnv().INTERNAL_SERVICE_KEY) {
+      if (!safeEqual(internalKey, getEnv().INTERNAL_SERVICE_KEY)) {
         throw new UnauthorizedException({
           code: ErrorCode.UNAUTHORIZED,
           message: 'Invalid or missing internal service key',

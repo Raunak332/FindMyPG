@@ -17,6 +17,15 @@ import { UsersModule } from './users/users.module';
           getEnv().NODE_ENV === 'development'
             ? { target: 'pino-pretty', options: { colorize: true } }
             : undefined,
+        // Never write bearer tokens or the service key to logs.
+        redact: {
+          paths: [
+            'req.headers.authorization',
+            'req.headers["x-internal-service-key"]',
+            'req.headers.cookie',
+          ],
+          censor: '[redacted]',
+        },
         customProps: (req) => ({
           requestId: req.headers['x-request-id'],
         }),

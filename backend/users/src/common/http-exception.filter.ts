@@ -4,6 +4,7 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { ErrorCode } from './error-codes';
@@ -17,6 +18,8 @@ interface ErrorBody {
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(HttpExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const request = ctx.getRequest<FastifyRequest>();
@@ -41,19 +44,31 @@ export class HttpExceptionFilter implements ExceptionFilter {
       }
     }
 
+    if (!(exception instanceof HttpException)) {
+      // Unexpected errors would otherwise vanish behind a generic 500.
+      this.logger.error(
+        `Unhandled error on ${request.method} ${request.url.split('?')[0]}`,
+        exception instanceof Error ? exception.stack : String(exception),
+      );
+    }
+
     const requestId = request.headers[REQUEST_ID_HEADER];
     const errorLabel = HttpStatus[status] ?? 'Error';
 
-    void response.status(status).send({
-      timestamp: new Date().toISOString(),
-      status,
-      error: errorLabel.replace(/_/g, ' '),
-      code,
-      message,
-      path: request.url,
-      requestId: typeof requestId === 'string' ? requestId : undefined,
-      ...(details !== undefined ? { details } : {}),
-    });
+    void response
+      .status(status)
+      // Explicit: a route may have set another type (e.g. text/plain metrics).
+      .header('content-type', 'application/json; charset=utf-8')
+      .send({
+        timestamp: new Date().toISOString(),
+        status,
+        error: errorLabel.replace(/_/g, ' '),
+        code,
+        message,
+        path: request.url,
+        requestId: typeof requestId === 'string' ? requestId : undefined,
+        ...(details !== undefined ? { details } : {}),
+      });
   }
 
   private defaultCodeForStatus(status: number): string {

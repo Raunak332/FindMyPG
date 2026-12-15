@@ -153,9 +153,22 @@ export class AuthService {
       });
     }
 
+    // Reserve the attempt before comparing, so parallel guesses are counted.
+    const attempts = await this.redis.consumeOtpAttempt(e164, dto.intent);
+    const max = this.redis.maxOtpAttempts;
+    if (attempts > max) {
+      await this.redis.deleteOtp(e164, dto.intent);
+      await this.redis.setOtpLockout(e164);
+      throw new HttpException(
+        {
+          code: ErrorCode.OTP_LOCKOUT,
+          message: 'Too many failed OTP attempts',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     if (!this.jwt.verifyOtp(dto.otp, record.hash)) {
-      record.attempts += 1;
-      if (record.attempts >= this.redis.maxOtpAttempts) {
+      if (attempts >= max) {
         await this.redis.deleteOtp(e164, dto.intent);
         await this.redis.setOtpLockout(e164);
         throw new HttpException(
@@ -166,19 +179,11 @@ export class AuthService {
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
-      await this.redis.updateOtpAttempts(e164, dto.intent, record);
-      const remainingAttempts =
-        this.redis.maxOtpAttempts - record.attempts;
+      const remainingAttempts = max - attempts;
       throw new BadRequestException({
         code: ErrorCode.INVALID_OTP,
         message: `Invalid OTP (${remainingAttempts} attempts remaining)`,
-        details: [
-          {
-            field: 'otp',
-            message: 'Invalid OTP',
-            remainingAttempts,
-          },
-        ],
+        details: [{ field: 'otp', message: 'Invalid OTP', remainingAttempts }],
       });
     }
 

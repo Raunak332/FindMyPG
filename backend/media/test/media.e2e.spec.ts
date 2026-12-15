@@ -251,14 +251,15 @@ describe('Media Service (e2e)', () => {
         'IMAGE',
       );
 
+      const otherJpeg = Buffer.concat([MIN_JPEG, Buffer.from([0x00])]);
       const response = await uploadMedia(
         app,
         USER_A,
         'CUSTOMER',
         key,
-        MIN_MP4,
-        'clip.mp4',
-        'VIDEO',
+        otherJpeg,
+        'other.jpg',
+        'IMAGE',
       );
 
       expect(response.statusCode).toBe(409);
@@ -304,11 +305,25 @@ describe('Media Service (e2e)', () => {
       expect(body.code).toBe('UNSUPPORTED_MEDIA_TYPE');
     });
 
-    it('accepts video/mp4 for VIDEO uploads', async () => {
+    it('rejects VIDEO uploads from customers (403)', async () => {
       const response = await uploadMedia(
         app,
         USER_A,
         'CUSTOMER',
+        'mp4-customer',
+        MIN_MP4,
+        'clip.mp4',
+        'VIDEO',
+      );
+
+      expect(response.statusCode).toBe(403);
+    });
+
+    it('accepts video/mp4 for VIDEO uploads by an admin', async () => {
+      const response = await uploadMedia(
+        app,
+        USER_A,
+        'ADMIN',
         'mp4-upload',
         MIN_MP4,
         'clip.mp4',

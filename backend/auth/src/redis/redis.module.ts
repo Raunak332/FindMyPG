@@ -23,6 +23,19 @@ import {
 } from '../common/constants';
 import { redisOperationErrorsTotal } from '../common/metrics.interceptor';
 
+/**
+ * INCR + EXPIRE in one round trip. A plain INCR followed by EXPIRE can leave a
+ * counter without a TTL (if the second call fails), which would rate-limit
+ * that phone or IP forever.
+ */
+const INCR_WITH_TTL = `
+local count = redis.call('INCR', KEYS[1])
+if count == 1 or redis.call('TTL', KEYS[1]) < 0 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count
+`;
+
 export interface OtpRecord {
   hash: string;
   attempts: number;
@@ -71,6 +84,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async incrWithTtl(key: string, ttlSec: number): Promise<number> {
+    return Number(await this.client.eval(INCR_WITH_TTL, 1, key, ttlSec));
+  }
+
   private failClosed(feature: string, operation: string): never {
     redisOperationErrorsTotal.labels(feature, operation).inc();
     throw new ServiceUnavailableException({
@@ -92,9 +109,29 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       expiresAt: new Date(Date.now() + OTP_TTL_SEC * 1000).toISOString(),
     };
     try {
-      await this.client.set(key, JSON.stringify(record), 'EX', OTP_TTL_SEC);
+      await this.client
+        .multi()
+        .set(key, JSON.stringify(record), 'EX', OTP_TTL_SEC)
+        .del(`otp-attempts:${e164Phone}:${intent}`)
+        .exec();
     } catch {
       this.failClosed('otp', 'set');
+    }
+  }
+
+  /**
+   * Reserves one verify attempt for the current OTP and returns how many have
+   * been used, atomically. Callers check the count *before* comparing the
+   * code, so parallel guesses can never exceed OTP_MAX_ATTEMPTS.
+   */
+  async consumeOtpAttempt(e164Phone: string, intent: string): Promise<number> {
+    try {
+      return await this.incrWithTtl(
+        `otp-attempts:${e164Phone}:${intent}`,
+        OTP_TTL_SEC,
+      );
+    } catch {
+      this.failClosed('otp', 'attempts');
     }
   }
 
@@ -108,22 +145,6 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       return JSON.parse(raw) as OtpRecord;
     } catch {
       this.failClosed('otp', 'get');
-    }
-  }
-
-  async updateOtpAttempts(
-    e164Phone: string,
-    intent: string,
-    record: OtpRecord,
-  ): Promise<void> {
-    const key = `otp:${e164Phone}:${intent}`;
-    try {
-      const ttl = await this.client.ttl(key);
-      if (ttl > 0) {
-        await this.client.set(key, JSON.stringify(record), 'EX', ttl);
-      }
-    } catch {
-      this.failClosed('otp', 'update');
     }
   }
 
@@ -161,10 +182,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     try {
       const phoneKey = `ratelimit:otp-send:phone:${e164Phone}`;
-      const phoneCount = await this.client.incr(phoneKey);
-      if (phoneCount === 1) {
-        await this.client.expire(phoneKey, OTP_SEND_WINDOW_SEC);
-      }
+      const phoneCount = await this.incrWithTtl(phoneKey, OTP_SEND_WINDOW_SEC);
       if (phoneCount > OTP_SEND_LIMIT_PER_PHONE) {
         throw new HttpException(
           {
@@ -176,10 +194,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       }
 
       const ipMinKey = `ratelimit:otp-send:ip:${clientIp}:min`;
-      const ipMinCount = await this.client.incr(ipMinKey);
-      if (ipMinCount === 1) {
-        await this.client.expire(ipMinKey, 60);
-      }
+      const ipMinCount = await this.incrWithTtl(ipMinKey, 60);
       if (ipMinCount > OTP_SEND_IP_PER_MIN) {
         throw new HttpException(
           {
@@ -191,10 +206,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       }
 
       const ipDayKey = `ratelimit:otp-send:ip:${clientIp}:day`;
-      const ipDayCount = await this.client.incr(ipDayKey);
-      if (ipDayCount === 1) {
-        await this.client.expire(ipDayKey, 86400);
-      }
+      const ipDayCount = await this.incrWithTtl(ipDayKey, 86400);
       if (ipDayCount > OTP_SEND_IP_PER_DAY) {
         throw new HttpException(
           {
@@ -205,7 +217,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         );
       }
     } catch (error) {
-      if (error instanceof ServiceUnavailableException) {
+      // Rate-limit (429) and budget (503) errors must reach the client as-is;
+      // only Redis failures fail closed with "Redis unavailable".
+      if (error instanceof HttpException) {
         throw error;
       }
       this.failClosed('otp-send-rate', 'incr');
@@ -228,7 +242,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         });
       }
     } catch (error) {
-      if (error instanceof ServiceUnavailableException) {
+      // Rate-limit (429) and budget (503) errors must reach the client as-is;
+      // only Redis failures fail closed with "Redis unavailable".
+      if (error instanceof HttpException) {
         throw error;
       }
       this.failClosed('sms-budget', 'get');
@@ -241,14 +257,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       const hourKey = `sms:count:hour:${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}${String(now.getUTCHours()).padStart(2, '0')}`;
       const dayKey = `sms:count:day:${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
 
-      const hourCount = await this.client.incr(hourKey);
-      if (hourCount === 1) {
-        await this.client.expire(hourKey, 7200);
-      }
-      const dayCount = await this.client.incr(dayKey);
-      if (dayCount === 1) {
-        await this.client.expire(dayKey, 172800);
-      }
+      await this.incrWithTtl(hourKey, 7200);
+      await this.incrWithTtl(dayKey, 172800);
     } catch {
       this.failClosed('sms-budget', 'incr');
     }
@@ -299,10 +309,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async checkApiRateLimit(clientIp: string, userId?: string): Promise<void> {
     try {
       const ipKey = `ratelimit:api:ip:${clientIp}`;
-      const ipCount = await this.client.incr(ipKey);
-      if (ipCount === 1) {
-        await this.client.expire(ipKey, 60);
-      }
+      const ipCount = await this.incrWithTtl(ipKey, 60);
       if (ipCount > 100) {
         throw new HttpException(
           {
@@ -315,10 +322,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
       if (userId) {
         const userKey = `ratelimit:api:user:${userId}`;
-        const userCount = await this.client.incr(userKey);
-        if (userCount === 1) {
-          await this.client.expire(userKey, 60);
-        }
+        const userCount = await this.incrWithTtl(userKey, 60);
         if (userCount > 300) {
           throw new HttpException(
             {
@@ -330,10 +334,43 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         }
       }
     } catch (error) {
-      if (error instanceof ServiceUnavailableException) {
+      // Rate-limit (429) and budget (503) errors must reach the client as-is;
+      // only Redis failures fail closed with "Redis unavailable".
+      if (error instanceof HttpException) {
         throw error;
       }
       this.failClosed('api-rate', 'incr');
+    }
+  }
+
+  /**
+   * Per-IP limit for unauthenticated auth endpoints (OTP verify, refresh).
+   * These never reach checkApiRateLimit because they carry no access token.
+   */
+  async checkPublicAuthRateLimit(
+    bucket: string,
+    clientIp: string,
+    limitPerMin: number,
+  ): Promise<void> {
+    try {
+      const count = await this.incrWithTtl(
+        `ratelimit:public:${bucket}:${clientIp}`,
+        60,
+      );
+      if (count > limitPerMin) {
+        throw new HttpException(
+          {
+            code: ErrorCode.RATE_LIMIT_EXCEEDED,
+            message: 'Too many requests',
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      this.failClosed('public-auth-rate', 'incr');
     }
   }
 

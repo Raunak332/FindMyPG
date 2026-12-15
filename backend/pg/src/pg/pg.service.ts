@@ -22,6 +22,7 @@ import { PatchPgRoomsDto } from './dto/patch-rooms.dto';
 import type { PgDetailResponseDto } from './dto/pg-response.dto';
 import { UpdatePgDto } from './dto/update-pg.dto';
 import { PgIdempotencyService } from './pg-idempotency.service';
+import { RedisService } from '../redis/redis.module';
 
 @Injectable()
 export class PgService {
@@ -31,6 +32,7 @@ export class PgService {
     private readonly prisma: PrismaService,
     private readonly mediaClient: MediaClient,
     private readonly idempotency: PgIdempotencyService,
+    private readonly redis: RedisService,
   ) {}
 
   async createPg(
@@ -67,6 +69,8 @@ export class PgService {
       }
 
       const pg = await this.insertPg(dto, mediaIds);
+      // New listings must show up in search now, not after the cache TTL.
+      await this.redis.invalidateSearchCache();
 
       const response = await this.getDetail(pg.pgId, requestId, {
         includePaused: true,
@@ -308,6 +312,7 @@ export class PgService {
       for (const mediaId of toUnlink) {
         await this.mediaClient.unlink(mediaId, requestId);
       }
+      await this.redis.invalidateSearchCache();
 
       return this.getDetail(pgId, requestId, { includePaused: true });
     } catch (error) {
@@ -324,6 +329,7 @@ export class PgService {
       where: { pgId },
       data: { isActive: false },
     });
+    await this.redis.invalidateSearchCache();
   }
 
   async patchRooms(
@@ -356,6 +362,7 @@ export class PgService {
       });
     }
 
+    await this.redis.invalidateSearchCache();
     const rooms = await this.prisma.pgRoom.findMany({ where: { pgId } });
     return rooms.map(toRoomResponse);
   }

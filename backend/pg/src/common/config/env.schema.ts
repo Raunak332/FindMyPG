@@ -13,6 +13,14 @@ export const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'production', 'test'])
     .default('development'),
+}).superRefine((env, ctx) => {
+  if (env.NODE_ENV === 'production' && env.INTERNAL_SERVICE_KEY.length < 32) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['INTERNAL_SERVICE_KEY'],
+      message: 'INTERNAL_SERVICE_KEY must be at least 32 characters in production',
+    });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;
