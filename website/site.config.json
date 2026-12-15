@@ -4,7 +4,7 @@
   "CONTACT_EMAIL": "",
   "GRIEVANCE_OFFICER_NAME": "",
   "GRIEVANCE_PHONE": "",
-  "SMS_PROVIDER": "",
+  "OTP_PROVIDER": "Meta Platforms (WhatsApp Business Platform)",
   "HOSTING_PROVIDER": "",
   "API_BASE_URL": "",
   "TURNSTILE_SITE_KEY": ""

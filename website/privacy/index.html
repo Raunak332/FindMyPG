@@ -59,7 +59,7 @@
     <table>
       <thead><tr><th>Data</th><th>When we collect it</th><th>Required?</th></tr></thead>
       <tbody>
-        <tr><td><strong>Mobile number</strong> (Indian, +91)</td><td>When you sign up or log in. We send a one-time password (OTP) to it to confirm it is yours.</td><td>Yes. It is your login.</td></tr>
+        <tr><td><strong>Mobile number</strong> (Indian, +91)</td><td>When you sign up or log in. We send a one-time password (OTP) to it by WhatsApp or SMS to confirm it is yours.</td><td>Yes. It is your login.</td></tr>
         <tr><td><strong>Name</strong></td><td>When you complete your profile.</td><td>Yes</td></tr>
         <tr><td><strong>Age</strong></td><td>When you complete your profile.</td><td>No</td></tr>
         <tr><td><strong>Profile photo</strong></td><td>Only if you choose to upload one. The app asks for permission to use your camera or photo library only at that moment, and only the photo you pick is uploaded.</td><td>No</td></tr>
@@ -92,7 +92,7 @@
     <table>
       <thead><tr><th>Provider</th><th>What they receive</th><th>Why</th></tr></thead>
       <tbody>
-        <tr><td><strong>SMS provider</strong>: {{SMS_PROVIDER}}</td><td>Your mobile number and the OTP message</td><td>To deliver your login OTP by SMS. Under TRAI rules, the message is sent through a registered (DLT) template.</td></tr>
+        <tr><td><strong>OTP delivery</strong>: {{OTP_PROVIDER}}</td><td>Your mobile number and the OTP message</td><td>To deliver your login OTP by WhatsApp or SMS. WhatsApp messages are handled under <a href="https://www.whatsapp.com/legal/privacy-policy" rel="noopener">WhatsApp&rsquo;s privacy policy</a>; SMS is sent through a TRAI-registered (DLT) template.</td></tr>
         <tr><td><strong>Cloudflare Turnstile</strong></td><td>Your IP address and browser or device signals during the security check</td><td>To block bots from requesting OTPs. See <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">Cloudflare&rsquo;s privacy policy</a>.</td></tr>
         <tr><td><strong>Cloud hosting and storage</strong>: {{HOSTING_PROVIDER}}</td><td>All the data in section 2, stored on their servers</td><td>To run our servers, databases and photo storage.</td></tr>
         <tr><td><strong>Google Play / Apple App Store</strong></td><td>Data you share with them under their own terms when you download the app</td><td>To distribute the app. We do not receive your Google or Apple account details.</td></tr>
@@ -125,7 +125,7 @@
         <tr><td>Rate-limit counters (phone number or IP address)</td><td>Between 1 minute and 24 hours, then automatically removed.</td></tr>
         <tr><td>Server and security logs (may include user ID, IP address and request details)</td><td>Up to 30 days.</td></tr>
         <tr><td>Database backups</td><td>Up to 30 days, after which they are overwritten. Deleted accounts are not restored from backups.</td></tr>
-        <tr><td>SMS delivery records held by our SMS provider</td><td>As long as the provider must keep them under TRAI and telecom rules.</td></tr>
+        <tr><td>Message delivery records held by our OTP delivery provider</td><td>As long as that provider keeps them under its own policy and telecom rules.</td></tr>
       </tbody>
     </table>
   </div>

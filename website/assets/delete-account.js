@@ -80,7 +80,7 @@
       case 'SMS_PROVIDER_UNAVAILABLE':
       case 'SMS_TEMPORARILY_UNAVAILABLE':
       case 'SERVICE_UNAVAILABLE':
-        return 'We could not send the SMS right now. Please try again in a few minutes, or email us.';
+        return 'We could not send the code right now. Please try again in a few minutes, or email us.';
       default:
         if (err instanceof TypeError) return 'Could not reach FindMyPG. Check your connection and try again.';
         return 'Something went wrong. Please try again, or email us.';

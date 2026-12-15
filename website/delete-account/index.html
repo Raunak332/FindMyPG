@@ -68,8 +68,8 @@
 
     <!-- Step 2: OTP -->
     <form id="step-otp" hidden novalidate>
-      <p>If <strong id="otp-phone"></strong> has a FindMyPG account, we have sent it a 6-digit code by SMS. The code is valid for 5 minutes.</p>
-      <p class="hint">No SMS after a minute? Check the number. If it was never registered with FindMyPG, there is no account to delete.</p>
+      <p>If <strong id="otp-phone"></strong> has a FindMyPG account, we have sent it a 6-digit code on WhatsApp or by SMS. The code is valid for 5 minutes.</p>
+      <p class="hint">No code after a minute? Check the number. If it was never registered with FindMyPG, there is no account to delete.</p>
       <div class="field">
         <label for="otp">One-time password</label>
         <div class="input-row">
@@ -128,7 +128,7 @@
         <li><strong>Already-issued access tokens</strong>: stop working within 15 minutes.</li>
         <li><strong>Server and security logs</strong> (may include your user ID and IP address): kept up to 30 days, then deleted.</li>
         <li><strong>Database backups</strong>: overwritten within 30 days. We never restore deleted accounts from backups.</li>
-        <li><strong>SMS delivery records</strong> held by our SMS provider: kept as long as telecom rules require.</li>
+        <li><strong>Message delivery records</strong> held by our OTP delivery provider (WhatsApp or SMS): kept under that provider&rsquo;s own policy and telecom rules.</li>
         <li>Anything we must keep by law, for example in response to a court order.</li>
       </ul>
     </div>

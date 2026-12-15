@@ -14,7 +14,7 @@ Plain HTML, CSS and a little JavaScript. No framework, no dependencies. Styles f
 1. Fill in `site.config.json`. Every value is required except `API_BASE_URL` and `TURNSTILE_SITE_KEY`:
    - `OPERATOR_NAME`, `POSTAL_ADDRESS`: who runs FindMyPG (your name as sole proprietor, or the company) and a postal address.
    - `CONTACT_EMAIL`, `GRIEVANCE_OFFICER_NAME`, `GRIEVANCE_PHONE`: the Grievance Officer the IT Rules and DPDP Act ask for (you, at first).
-   - `SMS_PROVIDER`: the OTP SMS gateway, for example `MSG91`.
+   - `OTP_PROVIDER`: who delivers login codes. Prefilled with WhatsApp (Meta), the current provider; add the SMS gateway (for example `MSG91`) when you switch it on.
    - `HOSTING_PROVIDER`: where the backend and photos are hosted, for example `Railway (servers) and AWS S3 (photos)`.
    - `API_BASE_URL`: the public Auth gateway URL, for example `https://api.findmypg.com`. If empty, the online deletion form is hidden and the page shows only the in-app and email options (still enough for Google Play).
    - `TURNSTILE_SITE_KEY`: the same Cloudflare Turnstile site key as the app's `EXPO_PUBLIC_TURNSTILE_SITE_KEY`. Add the website's domain to the widget's allowed hostnames in Cloudflare.
