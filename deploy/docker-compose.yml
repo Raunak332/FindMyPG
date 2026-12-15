@@ -1,0 +1,187 @@
+# FindMyPG production stack for a single VM (Oracle Cloud Always Free ARM).
+# Only Caddy is reachable from the internet (ports 80/443). It terminates
+# HTTPS and forwards to the Auth gateway; Users, Media, PG, Postgres and Redis
+# live on the private "backend" network with no published ports.
+#
+#   cd deploy && docker compose up -d --build
+#
+# All settings come from deploy/.env (copy .env.example). See README.md.
+
+name: findmypg
+
+x-service: &service
+  restart: unless-stopped
+  networks: [backend]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+# Each service runs its own migrations, then starts. A failed migration stops
+# the container (and restart retries) instead of serving on an old schema.
+x-migrate-and-start: &migrate-and-start
+  ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && exec node dist/main.js"]
+
+x-node-env: &node-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?set INTERNAL_SERVICE_KEY in .env}
+  CHECKPOINT_DISABLE: "1" # no Prisma update check calls
+
+x-healthcheck: &healthcheck
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 60s
+
+services:
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    depends_on:
+      auth: { condition: service_healthy }
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  auth:
+    <<: *service
+    build: { context: ../backend, dockerfile: auth/Dockerfile }
+    image: findmypg-auth
+    command: *migrate-and-start
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      users: { condition: service_healthy }
+      media: { condition: service_healthy }
+      pg: { condition: service_healthy }
+    environment:
+      <<: *node-env
+      PORT: "8080"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-findmypg}:${POSTGRES_PASSWORD}@postgres:5432/auth
+      REDIS_URL: redis://redis:6379
+      USER_SERVICE_URL: http://users:8082
+      MEDIA_SERVICE_URL: http://media:8083
+      PG_SERVICE_URL: http://pg:8084
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:?set OTP_HMAC_SECRET in .env}
+      OWNER_JWT_SECRET: ${OWNER_JWT_SECRET:?set OWNER_JWT_SECRET in .env}
+      SMS_PROVIDER: ${SMS_PROVIDER:-none}
+      OTP_TEST_NUMBERS: ${OTP_TEST_NUMBERS:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_OTP_TEMPLATE_NAME: ${WHATSAPP_OTP_TEMPLATE_NAME:-login_otp}
+      WHATSAPP_OTP_TEMPLATE_LANGUAGE: ${WHATSAPP_OTP_TEMPLATE_LANGUAGE:-en}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v25.0}
+      CAPTCHA_PROVIDER: turnstile
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?set TURNSTILE_SECRET_KEY in .env}
+      SMS_HOURLY_CAP: ${SMS_HOURLY_CAP:-100}
+      SMS_DAILY_CAP: ${SMS_DAILY_CAP:-500}
+      TRUST_PROXY_HOPS: "1" # Caddy
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health/ready"]
+
+  users:
+    <<: *service
+    build: { context: ../backend, dockerfile: users/Dockerfile }
+    image: findmypg-users
+    command: *migrate-and-start
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *node-env
+      PORT: "8082"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-findmypg}:${POSTGRES_PASSWORD}@postgres:5432/users
+      MEDIA_SERVICE_URL: http://media:8083
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/health/ready"]
+
+  media:
+    <<: *service
+    build: { context: ../backend, dockerfile: media/Dockerfile }
+    image: findmypg-media
+    command: *migrate-and-start
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *node-env
+      PORT: "8083"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-findmypg}:${POSTGRES_PASSWORD}@postgres:5432/media
+      S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT in .env (Cloudflare R2)}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}
+      S3_FORCE_PATH_STYLE: "true"
+      MEDIA_BUCKET: ${MEDIA_BUCKET:-findmypg-media}
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?set MEDIA_PUBLIC_BASE_URL in .env}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/health/ready"]
+
+  pg:
+    <<: *service
+    build: { context: ../backend, dockerfile: pg/Dockerfile }
+    image: findmypg-pg
+    command: *migrate-and-start
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      <<: *node-env
+      PORT: "8084"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-findmypg}:${POSTGRES_PASSWORD}@postgres:5432/pg
+      MEDIA_SERVICE_URL: http://media:8083
+      REDIS_URL: redis://redis:6379
+      SEARCH_CACHE_TTL_SEC: "300"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8084/health/ready"]
+
+  # One Postgres server, one database per service (auth, users, media, pg),
+  # created on first start by postgres-init/. Services never share a database.
+  postgres:
+    <<: *service
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-findmypg}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: auth
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d auth"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+networks:
+  backend:
+
+volumes:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:

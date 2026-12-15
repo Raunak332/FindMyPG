@@ -1,0 +1,11 @@
+# Caddy gets and renews a Let's Encrypt certificate for API_DOMAIN by itself.
+# Ports 80 and 443 must be open (Oracle security list + VM firewall).
+
+{$API_DOMAIN} {
+	encode gzip
+	# Uploads are capped at 10 MB by the gateway; allow multipart overhead.
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy auth:8080
+}

@@ -82,7 +82,7 @@ export class OwnerAuthService {
       });
     }
 
-    const otp = this.jwt.generateOtp();
+    const otp = this.sms.codeFor(e164, () => this.jwt.generateOtp());
     await this.redis.storeOtp(e164, OWNER_OTP_INTENT, this.jwt.hashOtp(otp));
     try {
       await this.sms.sendOtp(e164, otp);
