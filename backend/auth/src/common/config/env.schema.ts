@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+/** Treats `FOO=` (empty, as in .env.example) the same as unset. */
+const optional = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
+
 export const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(8080),
   DATABASE_URL: z.string().min(1),
@@ -37,14 +41,13 @@ export const envSchema = z.object({
    * public website). Native apps send no Origin and are unaffected. Unset in
    * development = any origin; unset in production = no browser origins.
    */
-  CORS_ORIGINS: z.string().optional(),
+  CORS_ORIGINS: optional(z.string()),
   /** Production only: /metrics requires header `x-metrics-token` with this value. */
-  METRICS_TOKEN: z.string().min(16).optional(),
+  METRICS_TOKEN: optional(z.string().min(16)),
   /** Serve Swagger UI at /docs. Defaults to on outside production. */
-  ENABLE_API_DOCS: z
-    .enum(['true', 'false'])
-    .optional()
-    .transform((v) => (v === undefined ? undefined : v === 'true')),
+  ENABLE_API_DOCS: optional(z.enum(['true', 'false'])).transform((v) =>
+    v === undefined ? undefined : v === 'true',
+  ),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
