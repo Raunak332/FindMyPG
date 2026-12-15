@@ -57,15 +57,25 @@ export function OtpVerifyScreen({ navigation, route }: Props) {
     } catch (err) {
       const apiErr = getApiError(err);
       if (apiErr?.code === 'SMS_TEMPORARILY_UNAVAILABLE' || apiErr?.status === 503) {
-        setTurnstileKey((k) => k + 1);
-        setCaptchaToken(null);
-        Alert.alert('Service unavailable', 'Please try again with a new CAPTCHA.');
+        Alert.alert('Service unavailable', 'Please try again in a minute.');
+      } else if (apiErr?.status === 429) {
+        setError('Too many codes requested. Please wait 15 minutes and try again.');
       } else {
         setError(apiErr?.message ?? 'Failed to send OTP');
       }
     } finally {
       setSending(false);
+      // Turnstile tokens are single-use: every send needs a fresh check.
+      setTurnstileKey((k) => k + 1);
+      setCaptchaToken(null);
     }
+  };
+
+  /** Resend goes back through the security check, which needs a new token. */
+  const resend = () => {
+    setOtp(Array(6).fill(''));
+    setError(undefined);
+    setOtpSent(false);
   };
 
   const verifyOtp = async () => {
@@ -234,7 +244,7 @@ export function OtpVerifyScreen({ navigation, route }: Props) {
               </Text>
             ) : (
               <Pressable
-                onPress={sendOtp}
+                onPress={resend}
                 disabled={sending}
                 accessibilityRole="button"
                 style={(s) => [styles.resendBtn, webCursor, focusRing(s as InteractionState)]}
