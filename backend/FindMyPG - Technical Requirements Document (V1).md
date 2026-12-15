@@ -864,7 +864,7 @@ function verifyOtp(otp: string, storedHash: string): boolean {
 
 | Env Var | Purpose |
 |---|---|
-| `SMS_PROVIDER` | `gupshup` \| `msg91` \| `twilio` \| `mock` |
+| `SMS_PROVIDER` | `whatsapp` \| `msg91` \| `gupshup` \| `twilio` \| `mock` (V1 launch uses `whatsapp`, see docs/whatsapp-otp-setup.md) |
 | `GUPSHUP_API_KEY` | Gupshup API key (if selected) |
 | `GUPSHUP_SENDER_ID` | Registered sender ID |
 | `GUPSHUP_TEMPLATE_ID` | DLT-approved OTP template ID (India) |

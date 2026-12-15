@@ -29,13 +29,7 @@ import { TurnstileCaptchaProvider } from './captcha/turnstile.provider';
 import type { CaptchaProvider } from './captcha/captcha-provider.interface';
 import { AuthJwtService } from './jwt.service';
 import { RefreshSessionService } from './refresh-session.service';
-import { MockSmsProvider } from './sms/mock.provider';
-import {
-  GupshupSmsProvider,
-  Msg91SmsProvider,
-  TwilioSmsProvider,
-} from './sms/stub.providers';
-import type { SmsProvider } from './sms/sms-provider.interface';
+import { OtpSenderService } from './sms/otp-sender.service';
 import type {
   LogoutDto,
   OtpSendDto,
@@ -46,7 +40,6 @@ import type {
 @Injectable()
 export class AuthService {
   private readonly captcha: CaptchaProvider;
-  private readonly sms: SmsProvider;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -55,29 +48,13 @@ export class AuthService {
     private readonly sessions: RefreshSessionService,
     private readonly mockCaptcha: MockCaptchaProvider,
     private readonly turnstileCaptcha: TurnstileCaptchaProvider,
-    private readonly mockSms: MockSmsProvider,
-    private readonly gupshupSms: GupshupSmsProvider,
-    private readonly msg91Sms: Msg91SmsProvider,
-    private readonly twilioSms: TwilioSmsProvider,
+    private readonly sms: OtpSenderService,
   ) {
     const env = getEnv();
     this.captcha =
       env.CAPTCHA_PROVIDER === 'turnstile'
         ? this.turnstileCaptcha
         : this.mockCaptcha;
-    switch (env.SMS_PROVIDER) {
-      case 'gupshup':
-        this.sms = this.gupshupSms;
-        break;
-      case 'msg91':
-        this.sms = this.msg91Sms;
-        break;
-      case 'twilio':
-        this.sms = this.twilioSms;
-        break;
-      default:
-        this.sms = this.mockSms;
-    }
   }
 
   async sendOtp(dto: OtpSendDto, req: FastifyRequest) {

@@ -13,9 +13,18 @@ export const envSchema = z.object({
   USER_SERVICE_URL: z.string().url().default('http://localhost:8082'),
   MEDIA_SERVICE_URL: z.string().url().default('http://localhost:8083'),
   PG_SERVICE_URL: z.string().url().default('http://localhost:8084'),
+  /** How login OTPs are delivered. `whatsapp` = Meta WhatsApp Cloud API. */
   SMS_PROVIDER: z
-    .enum(['mock', 'gupshup', 'msg91', 'twilio'])
+    .enum(['mock', 'whatsapp', 'gupshup', 'msg91', 'twilio'])
     .default('mock'),
+  /** Permanent System User token with whatsapp_business_messaging permission. */
+  WHATSAPP_ACCESS_TOKEN: z.string().optional(),
+  /** The sending number's Phone number ID (not the phone number itself). */
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  /** Approved AUTHENTICATION template with a copy-code button. */
+  WHATSAPP_OTP_TEMPLATE_NAME: z.string().min(1).default('login_otp'),
+  WHATSAPP_OTP_TEMPLATE_LANGUAGE: z.string().min(1).default('en'),
+  WHATSAPP_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v25.0'),
   CAPTCHA_PROVIDER: z
     .enum(['mock', 'turnstile', 'recaptcha-v3'])
     .default('mock'),
@@ -29,6 +38,17 @@ export const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'production', 'test'])
     .default('development'),
+}).superRefine((env, ctx) => {
+  if (env.SMS_PROVIDER !== 'whatsapp') return;
+  for (const key of ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'] as const) {
+    if (!env[key]) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [key],
+        message: `${key} is required when SMS_PROVIDER=whatsapp`,
+      });
+    }
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

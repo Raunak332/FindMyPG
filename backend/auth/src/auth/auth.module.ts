@@ -14,6 +14,8 @@ import {
   Msg91SmsProvider,
   TwilioSmsProvider,
 } from './sms/stub.providers';
+import { WhatsAppCloudOtpProvider } from './sms/whatsapp-cloud.provider';
+import { OtpSenderService } from './sms/otp-sender.service';
 
 @Module({
   imports: [
@@ -33,7 +35,9 @@ import {
     GupshupSmsProvider,
     Msg91SmsProvider,
     TwilioSmsProvider,
+    WhatsAppCloudOtpProvider,
+    OtpSenderService,
   ],
-  exports: [AuthService, AuthJwtService],
+  exports: [AuthService, AuthJwtService, OtpSenderService],
 })
 export class AuthModule {}

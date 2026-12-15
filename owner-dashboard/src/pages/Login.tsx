@@ -113,7 +113,7 @@ export function LoginPage() {
             <form className="stack" onSubmit={sendOtp}>
               <div className="stack tight">
                 <h2>{mode === 'owner' ? 'Sign in to your dashboard' : 'Admin sign in'}</h2>
-                <p className="muted">We'll text a 6-digit code to your registered number.</p>
+                <p className="muted">We'll send a 6-digit code to your registered number on WhatsApp.</p>
               </div>
               <Field label="Mobile number" error={error}>
                 <TextInput
