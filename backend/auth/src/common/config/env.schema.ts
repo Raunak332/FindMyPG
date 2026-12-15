@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseTestNumbers } from './test-numbers';
 
 /** Treats `FOO=` (empty, as in .env.example) the same as unset. */
 const optional = <T extends z.ZodTypeAny>(schema: T) =>
@@ -17,10 +18,20 @@ export const envSchema = z.object({
   USER_SERVICE_URL: z.string().url().default('http://localhost:8082'),
   MEDIA_SERVICE_URL: z.string().url().default('http://localhost:8083'),
   PG_SERVICE_URL: z.string().url().default('http://localhost:8084'),
-  /** How login OTPs are delivered. `whatsapp` = Meta WhatsApp Cloud API. */
+  /**
+   * How login OTPs are delivered. `whatsapp` = Meta WhatsApp Cloud API.
+   * `none` = send nothing: only OTP_TEST_NUMBERS can log in (use while the
+   * real provider is being set up).
+   */
   SMS_PROVIDER: z
-    .enum(['mock', 'whatsapp', 'gupshup', 'msg91', 'twilio'])
+    .enum(['mock', 'none', 'whatsapp', 'gupshup', 'msg91', 'twilio'])
     .default('mock'),
+  /**
+   * Fixed login codes for specific numbers, e.g. `9876543210:482913,...`.
+   * Nothing is sent to these numbers and the given code always works, so keep
+   * the list short and the codes secret (testing, Play Store review account).
+   */
+  OTP_TEST_NUMBERS: optional(z.string()),
   /** Permanent System User token with whatsapp_business_messaging permission. */
   WHATSAPP_ACCESS_TOKEN: z.string().optional(),
   /** The sending number's Phone number ID (not the phone number itself). */
@@ -74,6 +85,14 @@ export const envSchema = z.object({
     }
     if (env.INTERNAL_SERVICE_KEY.length < 32) {
       fail('INTERNAL_SERVICE_KEY', 'INTERNAL_SERVICE_KEY must be at least 32 characters in production');
+    }
+  }
+
+  if (env.OTP_TEST_NUMBERS) {
+    try {
+      parseTestNumbers(env.OTP_TEST_NUMBERS);
+    } catch (error) {
+      fail('OTP_TEST_NUMBERS', (error as Error).message);
     }
   }
 

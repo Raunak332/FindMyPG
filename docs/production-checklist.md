@@ -3,6 +3,11 @@
 What must be true before FindMyPG takes real users. Planned hosting: Railway
 (backend, Postgres, Redis), Vercel (owner dashboard, website), Expo EAS (app).
 
+**Free test hosting:** `deploy/` runs the whole backend on one Ubuntu VM
+(Oracle Cloud Always Free, or any VM such as AWS EC2) with docker-compose and
+Caddy for HTTPS. See `deploy/README.md`. It sets the gateway and proxy values
+below for you; `deploy/.env.example` lists the rest.
+
 ## Backend services (Railway)
 
 Each service builds from the `backend/` folder (the pnpm workspace root):
@@ -29,7 +34,8 @@ anyone holding the internal service key.
 | --- | --- |
 | `JWT_SECRET`, `OTP_HMAC_SECRET` | random, 32+ characters each |
 | `OWNER_JWT_SECRET` | random, 32+ characters, different from `JWT_SECRET` (enforced) |
-| `SMS_PROVIDER` | `whatsapp` (+ `WHATSAPP_*`, see `whatsapp-otp-setup.md`). `mock` is refused in production. |
+| `SMS_PROVIDER` | `whatsapp` (+ `WHATSAPP_*`, see `whatsapp-otp-setup.md`). `mock` is refused in production. `none` sends nothing (only `OTP_TEST_NUMBERS` can log in), for testing before WhatsApp is set up. |
+| `OTP_TEST_NUMBERS` | optional `9876543210:482913,...`: these numbers get no message and log in with their fixed code. Keep it empty at launch, except a Play Store reviewer number. Codes are never logged. |
 | `CAPTCHA_PROVIDER` | `turnstile` (+ `TURNSTILE_SECRET_KEY`). Anything else is refused in production. |
 | `TRUST_PROXY_HOPS` | `1` on Railway. With `0`, every user shares the proxy's IP and one person can rate-limit everyone. |
 | `CORS_ORIGINS` | the owner dashboard and website origins, e.g. `https://owners.findmypg.com,https://findmypg.com`. Native apps need nothing here. |

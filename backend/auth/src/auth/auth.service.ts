@@ -104,7 +104,7 @@ export class AuthService {
     }
 
     if (shouldSendSms) {
-      const otp = this.jwt.generateOtp();
+      const otp = this.sms.codeFor(e164, () => this.jwt.generateOtp());
       const hash = this.jwt.hashOtp(otp);
       await this.redis.storeOtp(e164, dto.intent, hash);
       try {

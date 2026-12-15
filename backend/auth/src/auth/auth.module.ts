@@ -9,6 +9,8 @@ import { RefreshSessionService } from './refresh-session.service';
 import { MockCaptchaProvider } from './captcha/mock.provider';
 import { TurnstileCaptchaProvider } from './captcha/turnstile.provider';
 import { MockSmsProvider } from './sms/mock.provider';
+import { NoneSmsProvider } from './sms/none.provider';
+import { TestNumbersService } from './sms/test-numbers.service';
 import {
   GupshupSmsProvider,
   Msg91SmsProvider,
@@ -32,6 +34,8 @@ import { OtpSenderService } from './sms/otp-sender.service';
     MockCaptchaProvider,
     TurnstileCaptchaProvider,
     MockSmsProvider,
+    NoneSmsProvider,
+    TestNumbersService,
     GupshupSmsProvider,
     Msg91SmsProvider,
     TwilioSmsProvider,
