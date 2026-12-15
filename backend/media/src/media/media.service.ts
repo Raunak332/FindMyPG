@@ -27,6 +27,14 @@ import { PrismaService } from '../prisma/prisma.module';
 import { S3Service } from '../storage/s3.service';
 import { IdempotencyService } from './idempotency.service';
 import { stripImageMetadata } from './strip-metadata';
+import { UploadQuotaService } from './upload-quota.service';
+
+/** @fastify/multipart errors for requests with extra files or fields. */
+const MULTIPART_LIMIT_CODES = new Set([
+  'FST_FILES_LIMIT',
+  'FST_PARTS_LIMIT',
+  'FST_FIELDS_LIMIT',
+]);
 
 export interface MediaItemResponse {
   mediaId: string;
@@ -50,6 +58,7 @@ export class MediaService {
     private readonly prisma: PrismaService,
     private readonly s3: S3Service,
     private readonly idempotency: IdempotencyService,
+    private readonly quota: UploadQuotaService,
   ) {}
 
   async uploadFromRequest(
@@ -93,6 +102,7 @@ export class MediaService {
     }
 
     try {
+      await this.quota.assertCanUpload(user, fileBuffer.length);
       const detectedMime = await this.detectMime(fileBuffer);
       this.assertMimeMatchesMediaType(mediaType, detectedMime);
 
@@ -110,19 +120,30 @@ export class MediaService {
       const s3Url = this.s3.buildPublicUrl(s3Key);
       const bucket = this.s3.getBucket();
 
-      await this.prisma.media.create({
-        data: {
-          mediaId,
-          s3Bucket: bucket,
-          s3Key,
-          s3Url,
-          mediaType: mediaType as MediaType,
-          mimeType: detectedMime,
-          fileSize: BigInt(stored.length),
-          uploadedBy: user.userId,
-          linkCount: 0,
-        },
-      });
+      await this.prisma.media
+        .create({
+          data: {
+            mediaId,
+            s3Bucket: bucket,
+            s3Key,
+            s3Url,
+            mediaType: mediaType as MediaType,
+            mimeType: detectedMime,
+            fileSize: BigInt(stored.length),
+            uploadedBy: user.userId,
+            linkCount: 0,
+          },
+        })
+        .catch(async (error: unknown) => {
+          // No row means the nightly cleanup would never find this object:
+          // remove it now so it cannot sit in the bucket forever.
+          await this.s3
+            .deleteObject(s3Key)
+            .catch((deleteError: unknown) =>
+              this.s3.logDeleteError(s3Key, deleteError),
+            );
+          throw error;
+        });
 
       const response: UploadResponse = {
         mediaId,
@@ -181,7 +202,9 @@ export class MediaService {
     return { mediaId, linkCount: updated.linkCount };
   }
 
-  async unlink(mediaId: string): Promise<{ mediaId: string; linkCount: number }> {
+  async unlink(
+    mediaId: string,
+  ): Promise<{ mediaId: string; linkCount: number }> {
     await this.findMediaOrThrow(mediaId);
     const current = await this.prisma.media.findUniqueOrThrow({
       where: { mediaId },
@@ -267,25 +290,36 @@ export class MediaService {
     let fileBuffer: Buffer | undefined;
     let mediaTypeField: string | undefined;
 
-    const parts = request.parts();
-    for await (const part of parts) {
-      if (part.type === 'file' && part.fieldname === 'file') {
-        try {
-          fileBuffer = await part.toBuffer();
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          if (message.toLowerCase().includes('file too large')) {
-            throw new PayloadTooLargeException({
-              code: ErrorCode.PAYLOAD_TOO_LARGE,
-              message: 'File exceeds 10 MB limit',
-            });
+    try {
+      const parts = request.parts();
+      for await (const part of parts) {
+        if (part.type === 'file' && part.fieldname === 'file') {
+          try {
+            fileBuffer = await part.toBuffer();
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : String(error);
+            if (message.toLowerCase().includes('file too large')) {
+              throw new PayloadTooLargeException({
+                code: ErrorCode.PAYLOAD_TOO_LARGE,
+                message: 'File exceeds 10 MB limit',
+              });
+            }
+            throw error;
           }
-          throw error;
+        } else if (part.type === 'field' && part.fieldname === 'mediaType') {
+          mediaTypeField = String(part.value);
         }
-      } else if (part.type === 'field' && part.fieldname === 'mediaType') {
-        mediaTypeField = String(part.value);
       }
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (code && MULTIPART_LIMIT_CODES.has(code)) {
+        throw new BadRequestException({
+          code: ErrorCode.VALIDATION_ERROR,
+          message: 'Send exactly one file and the mediaType field',
+        });
+      }
+      throw error;
     }
 
     if (!fileBuffer || fileBuffer.length === 0) {

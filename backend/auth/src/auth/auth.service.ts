@@ -109,11 +109,10 @@ export class AuthService {
       await this.redis.storeOtp(e164, dto.intent, hash);
       try {
         await this.sms.sendOtp(e164, otp);
-        await this.redis.incrementSmsBudget();
         otpSendTotal.labels(dto.intent, 'true').inc();
       } catch (error) {
         otpSendTotal.labels(dto.intent, 'false').inc();
-        if (error instanceof ServiceUnavailableException) {
+        if (error instanceof HttpException) {
           throw error;
         }
         throw new ServiceUnavailableException({

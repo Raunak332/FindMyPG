@@ -11,6 +11,7 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   INTERNAL_SERVICE_KEY_HEADER,
   MAX_FILE_SIZE_BYTES,
+  MULTIPART_LIMITS,
   USER_ID_HEADER,
   USER_ROLE_HEADER,
 } from '../src/common/constants';
@@ -144,7 +145,7 @@ describe('Media Service (e2e)', () => {
       new FastifyAdapter({ bodyLimit: MAX_FILE_SIZE_BYTES }),
     );
     await app.getHttpAdapter().getInstance().register(multipart, {
-      limits: { fileSize: MAX_FILE_SIZE_BYTES },
+      limits: MULTIPART_LIMITS,
     });
     await app.init();
     setupOpenApi(app);
@@ -513,6 +514,113 @@ describe('Media Service (e2e)', () => {
 
       void row;
     });
+  });
+
+  describe('spending guards', () => {
+    function setEnv(values: Record<string, string | undefined>) {
+      for (const [key, value] of Object.entries(values)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      resetEnvCache();
+    }
+
+    afterEach(() =>
+      setEnv({
+        MEDIA_UPLOADS_ENABLED: undefined,
+        MEDIA_USER_DAILY_UPLOADS: undefined,
+        MEDIA_GLOBAL_DAILY_UPLOADS: undefined,
+        MEDIA_STORAGE_CAP_BYTES: undefined,
+      }),
+    );
+
+    function fakeRows(count: number, opts: { uploadedBy?: string; fileSize?: bigint; createdAt?: Date } = {}) {
+      return Array.from({ length: count }, (_, i) => ({
+        s3Bucket: 'findmypg-media',
+        s3Key: `images/fake-${i}-${Math.random().toString(36).slice(2)}/original.jpg`,
+        s3Url: 'http://example.invalid/x.jpg',
+        mediaType: 'IMAGE' as const,
+        mimeType: 'image/jpeg',
+        fileSize: opts.fileSize ?? 1000n,
+        uploadedBy: opts.uploadedBy ?? USER_B,
+        linkCount: 1,
+        ...(opts.createdAt ? { createdAt: opts.createdAt } : {}),
+      }));
+    }
+
+    it('refuses a customer past their daily upload count (429), not an admin', async () => {
+      setEnv({ MEDIA_USER_DAILY_UPLOADS: '2' });
+      await prisma.media.createMany({ data: fakeRows(2, { uploadedBy: USER_A }) });
+
+      const blocked = await uploadMedia(app, USER_A, 'CUSTOMER', 'quota-1', MIN_JPEG, 'a.jpg', 'IMAGE');
+      expect(blocked.statusCode).toBe(429);
+      expect(JSON.parse(blocked.body).code).toBe('UPLOAD_QUOTA_EXCEEDED');
+
+      // Other users are unaffected, and uploads older than 24 h don't count.
+      const other = await uploadMedia(app, USER_B, 'CUSTOMER', 'quota-2', MIN_JPEG, 'a.jpg', 'IMAGE');
+      expect(other.statusCode).toBe(201);
+      await prisma.media.updateMany({
+        where: { uploadedBy: USER_A },
+        data: { createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+      });
+      const nextDay = await uploadMedia(app, USER_A, 'CUSTOMER', 'quota-3', MIN_JPEG, 'a.jpg', 'IMAGE');
+      expect(nextDay.statusCode).toBe(201);
+
+      const admin = await uploadMedia(app, ADMIN, 'ADMIN', 'quota-4', MIN_JPEG, 'a.jpg', 'IMAGE');
+      expect(admin.statusCode).toBe(201);
+    });
+
+    it('pauses all uploads (503) past the global daily count', async () => {
+      setEnv({ MEDIA_GLOBAL_DAILY_UPLOADS: '3' });
+      await prisma.media.createMany({ data: fakeRows(3) });
+      const res = await uploadMedia(app, ADMIN, 'ADMIN', 'global-1', MIN_JPEG, 'a.jpg', 'IMAGE');
+      expect(res.statusCode).toBe(503);
+      expect(JSON.parse(res.body).code).toBe('UPLOADS_PAUSED');
+    });
+
+    it('pauses all uploads (503) once stored files reach the storage cap', async () => {
+      setEnv({ MEDIA_STORAGE_CAP_BYTES: '5000' });
+      // Old rows still count: storage is everything in the bucket.
+      await prisma.media.createMany({
+        data: fakeRows(5, { createdAt: new Date(Date.now() - 48 * 3600 * 1000) }),
+      });
+      const res = await uploadMedia(app, ADMIN, 'ADMIN', 'cap-1', MIN_JPEG, 'a.jpg', 'IMAGE');
+      expect(res.statusCode).toBe(503);
+      expect(JSON.parse(res.body).message).toBe('Photo storage is full');
+    });
+
+    it('refuses every upload when MEDIA_UPLOADS_ENABLED=false', async () => {
+      setEnv({ MEDIA_UPLOADS_ENABLED: 'false' });
+      const res = await uploadMedia(app, ADMIN, 'ADMIN', 'off-1', MIN_JPEG, 'a.jpg', 'IMAGE');
+      expect(res.statusCode).toBe(503);
+      expect(await prisma.media.count()).toBe(0);
+    });
+
+    it('rejects a request carrying more than one file', async () => {
+      const form = buildUploadForm(MIN_JPEG, 'a.jpg', 'IMAGE');
+      form.append('file2', MIN_JPEG, { filename: 'b.jpg', contentType: 'image/jpeg' });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/media/upload',
+        headers: {
+          ...authHeaders(USER_A, 'CUSTOMER'),
+          [IDEMPOTENCY_KEY_HEADER]: 'two-files',
+          ...form.getHeaders(),
+        },
+        payload: form,
+      });
+      expect(res.statusCode).toBe(400);
+      expect(await prisma.media.count()).toBe(0);
+    });
+
+    it('cleanup removes every old orphan, not just the first page', async () => {
+      const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+      await prisma.media.createMany({
+        data: fakeRows(1100, { createdAt: old }).map((r) => ({ ...r, linkCount: 0 })),
+      });
+      await cleanup.runCleanup();
+      expect(await prisma.media.count()).toBe(0);
+    }, 60_000);
   });
 
   describe('GET /docs-json', () => {

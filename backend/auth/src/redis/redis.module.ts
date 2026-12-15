@@ -12,14 +12,20 @@ import {
 import Redis from 'ioredis';
 import { getEnv } from '../common/config/env.schema';
 import { ErrorCode } from '../common/error-codes';
+import { rateLimitIpKey } from '../common/client-ip';
 import {
+  type KillSwitch,
   OTP_LOCKOUT_SEC,
   OTP_MAX_ATTEMPTS,
   OTP_SEND_IP_PER_DAY,
   OTP_SEND_IP_PER_MIN,
   OTP_SEND_LIMIT_PER_PHONE,
+  OTP_SEND_PHONE_PER_DAY,
   OTP_SEND_WINDOW_SEC,
   OTP_TTL_SEC,
+  UPLOAD_IP_PER_MIN,
+  UPLOAD_USER_PER_HOUR,
+  UPLOAD_USER_PER_MIN,
 } from '../common/constants';
 import { redisOperationErrorsTotal } from '../common/metrics.interceptor';
 
@@ -193,7 +199,20 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      const ipMinKey = `ratelimit:otp-send:ip:${clientIp}:min`;
+      const phoneDayKey = `ratelimit:otp-send:phone:${e164Phone}:day`;
+      const phoneDayCount = await this.incrWithTtl(phoneDayKey, 86400);
+      if (phoneDayCount > OTP_SEND_PHONE_PER_DAY) {
+        throw new HttpException(
+          {
+            code: ErrorCode.OTP_RATE_LIMIT_EXCEEDED,
+            message: 'Daily OTP limit reached for this phone',
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      const ip = rateLimitIpKey(clientIp);
+      const ipMinKey = `ratelimit:otp-send:ip:${ip}:min`;
       const ipMinCount = await this.incrWithTtl(ipMinKey, 60);
       if (ipMinCount > OTP_SEND_IP_PER_MIN) {
         throw new HttpException(
@@ -205,7 +224,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      const ipDayKey = `ratelimit:otp-send:ip:${clientIp}:day`;
+      const ipDayKey = `ratelimit:otp-send:ip:${ip}:day`;
       const ipDayCount = await this.incrWithTtl(ipDayKey, 86400);
       if (ipDayCount > OTP_SEND_IP_PER_DAY) {
         throw new HttpException(
@@ -226,20 +245,33 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private smsBudgetKeys(): { hourKey: string; dayKey: string } {
+    const stamp = new Date().toISOString(); // 2026-12-15T15:04:05.000Z
+    const day = stamp.slice(0, 10).replace(/-/g, '');
+    const hour = stamp.slice(11, 13);
+    return {
+      hourKey: `sms:count:hour:${day}${hour}`,
+      dayKey: `sms:count:day:${day}`,
+    };
+  }
+
+  private smsBudgetExhausted(): HttpException {
+    this.logger.warn('Login message budget reached; OTP sending paused');
+    return new ServiceUnavailableException({
+      code: ErrorCode.SMS_TEMPORARILY_UNAVAILABLE,
+      message: 'SMS temporarily unavailable',
+    });
+  }
+
+  /** Cheap early refusal once a cap is hit (before CAPTCHA-checked work). */
   async checkSmsBudget(): Promise<void> {
     try {
-      const now = new Date();
-      const hourKey = `sms:count:hour:${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}${String(now.getUTCHours()).padStart(2, '0')}`;
-      const dayKey = `sms:count:day:${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
-
-      const hourCount = Number((await this.client.get(hourKey)) ?? 0);
-      const dayCount = Number((await this.client.get(dayKey)) ?? 0);
-
+      const { hourKey, dayKey } = this.smsBudgetKeys();
+      const [hourCount, dayCount] = (
+        await this.client.mget(hourKey, dayKey)
+      ).map((v) => Number(v ?? 0));
       if (hourCount >= this.hourlyCap || dayCount >= this.dailyCap) {
-        throw new ServiceUnavailableException({
-          code: ErrorCode.SMS_TEMPORARILY_UNAVAILABLE,
-          message: 'SMS temporarily unavailable',
-        });
+        throw this.smsBudgetExhausted();
       }
     } catch (error) {
       // Rate-limit (429) and budget (503) errors must reach the client as-is;
@@ -251,16 +283,69 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async incrementSmsBudget(): Promise<void> {
+  /**
+   * Counts one message against the hourly and daily caps *before* it is
+   * sent, atomically, so parallel requests can never overshoot a cap (a
+   * check-then-increment lets every in-flight request through).
+   */
+  async reserveSmsBudget(): Promise<void> {
     try {
-      const now = new Date();
-      const hourKey = `sms:count:hour:${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}${String(now.getUTCHours()).padStart(2, '0')}`;
-      const dayKey = `sms:count:day:${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
-
-      await this.incrWithTtl(hourKey, 7200);
-      await this.incrWithTtl(dayKey, 172800);
-    } catch {
+      const { hourKey, dayKey } = this.smsBudgetKeys();
+      const hourCount = await this.incrWithTtl(hourKey, 7200);
+      const dayCount = await this.incrWithTtl(dayKey, 172800);
+      if (hourCount > this.hourlyCap || dayCount > this.dailyCap) {
+        throw this.smsBudgetExhausted();
+      }
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
       this.failClosed('sms-budget', 'incr');
+    }
+  }
+
+  /**
+   * Emergency stop for anything that costs money, flipped at runtime with
+   * deploy/kill-switch.sh (no restart). Fails closed: if Redis can't answer,
+   * the feature is treated as switched off.
+   */
+  async isKillSwitchOn(feature: KillSwitch): Promise<boolean> {
+    try {
+      return (await this.client.exists(`killswitch:${feature}`)) === 1;
+    } catch {
+      redisOperationErrorsTotal.labels('kill-switch', 'exists').inc();
+      return true;
+    }
+  }
+
+  /** Photo uploads write to Cloudflare R2, which bills past its free tier. */
+  async checkUploadRateLimit(clientIp: string, userId: string): Promise<void> {
+    try {
+      const limits: Array<[string, number, number]> = [
+        [`ratelimit:upload:user:${userId}:min`, 60, UPLOAD_USER_PER_MIN],
+        [`ratelimit:upload:user:${userId}:hour`, 3600, UPLOAD_USER_PER_HOUR],
+        [
+          `ratelimit:upload:ip:${rateLimitIpKey(clientIp)}:min`,
+          60,
+          UPLOAD_IP_PER_MIN,
+        ],
+      ];
+      for (const [key, ttl, max] of limits) {
+        if ((await this.incrWithTtl(key, ttl)) > max) {
+          throw new HttpException(
+            {
+              code: ErrorCode.RATE_LIMIT_EXCEEDED,
+              message: 'Too many uploads. Please wait a bit.',
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+      }
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      this.failClosed('upload-rate', 'incr');
     }
   }
 
@@ -308,7 +393,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   async checkApiRateLimit(clientIp: string, userId?: string): Promise<void> {
     try {
-      const ipKey = `ratelimit:api:ip:${clientIp}`;
+      const ipKey = `ratelimit:api:ip:${rateLimitIpKey(clientIp)}`;
       const ipCount = await this.incrWithTtl(ipKey, 60);
       if (ipCount > 100) {
         throw new HttpException(
@@ -354,7 +439,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     try {
       const count = await this.incrWithTtl(
-        `ratelimit:public:${bucket}:${clientIp}`,
+        `ratelimit:public:${bucket}:${rateLimitIpKey(clientIp)}`,
         60,
       );
       if (count > limitPerMin) {

@@ -9,7 +9,7 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { getEnv } from './common/config/env.schema';
-import { MAX_FILE_SIZE_BYTES } from './common/constants';
+import { MAX_FILE_SIZE_BYTES, MULTIPART_LIMITS } from './common/constants';
 import { setupOpenApi } from './swagger/setup-openapi';
 
 async function bootstrap(): Promise<void> {
@@ -21,9 +21,7 @@ async function bootstrap(): Promise<void> {
     { bufferLogs: true },
   );
 
-  await app.register(multipart, {
-    limits: { fileSize: MAX_FILE_SIZE_BYTES },
-  });
+  await app.register(multipart, { limits: MULTIPART_LIMITS });
 
   app.useLogger(app.get(Logger));
   app.useGlobalPipes(

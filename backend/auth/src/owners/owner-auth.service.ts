@@ -86,8 +86,10 @@ export class OwnerAuthService {
     await this.redis.storeOtp(e164, OWNER_OTP_INTENT, this.jwt.hashOtp(otp));
     try {
       await this.sms.sendOtp(e164, otp);
-      await this.redis.incrementSmsBudget();
-    } catch {
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
       throw new ServiceUnavailableException({
         code: ErrorCode.SMS_PROVIDER_UNAVAILABLE,
         message: 'SMS provider unavailable',

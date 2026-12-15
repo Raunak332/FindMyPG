@@ -216,6 +216,46 @@ describe('Auth Service (e2e)', () => {
     });
   });
 
+  describe('OTP spending guards', () => {
+    const send = (phoneNumber = PHONE_A) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/auth/otp/send',
+        payload: { phoneNumber, intent: 'SIGNUP', captchaToken: CAPTCHA_MOCK_TOKEN },
+      });
+
+    it('sends nothing while the otp kill switch is on', async () => {
+      await redis.set('killswitch:otp', '1');
+      const response = await send();
+      expect(response.statusCode).toBe(503);
+      expect(JSON.parse(response.body).code).toBe('SMS_TEMPORARILY_UNAVAILABLE');
+      await redis.del('killswitch:otp');
+      expect((await send()).statusCode).toBe(200);
+    });
+
+    it('pauses sending once the hourly message budget is used', async () => {
+      const hour = new Date().toISOString();
+      const key = `sms:count:hour:${hour.slice(0, 10).replace(/-/g, '')}${hour.slice(11, 13)}`;
+      await redis.set(key, '100', 'EX', 600); // default SMS_HOURLY_CAP
+      const response = await send();
+      expect(response.statusCode).toBe(503);
+      expect(JSON.parse(response.body).code).toBe('SMS_TEMPORARILY_UNAVAILABLE');
+    });
+
+    it('counts each message against the budget', async () => {
+      expect((await send()).statusCode).toBe(200);
+      const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      expect(await redis.get(`sms:count:day:${day}`)).toBe('1');
+    });
+
+    it('caps messages to one number per day', async () => {
+      await redis.set(`ratelimit:otp-send:phone:+91${PHONE_A}:day`, '10', 'EX', 600);
+      const response = await send();
+      expect(response.statusCode).toBe(429);
+      expect(JSON.parse(response.body).code).toBe('OTP_RATE_LIMIT_EXCEEDED');
+    });
+  });
+
   describe('POST /v1/auth/otp/verify', () => {
     it('creates auth row on SIGNUP with profileComplete false', async () => {
       await seedOtp(PHONE_A, 'SIGNUP');
@@ -437,6 +477,32 @@ describe('Auth Service (e2e)', () => {
       });
       expect(response.statusCode).toBe(200);
       expect(JSON.parse(response.body).sessions).toHaveLength(1);
+    });
+  });
+
+  describe('Upload spending guards', () => {
+    const upload = (accessToken: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/media/upload',
+        headers: authHeader(accessToken),
+        payload: {},
+      });
+
+    it('refuses uploads while the uploads kill switch is on', async () => {
+      const signup = await signupUser();
+      await redis.set('killswitch:uploads', '1');
+      const response = await upload(signup.accessToken);
+      expect(response.statusCode).toBe(503);
+      expect(JSON.parse(response.body).code).toBe('UPLOADS_PAUSED');
+    });
+
+    it('rate-limits uploads per user', async () => {
+      const signup = await signupUser();
+      await redis.set(`ratelimit:upload:user:${signup.userId}:min`, '10', 'EX', 60);
+      const response = await upload(signup.accessToken);
+      expect(response.statusCode).toBe(429);
+      expect(JSON.parse(response.body).code).toBe('RATE_LIMIT_EXCEEDED');
     });
   });
 

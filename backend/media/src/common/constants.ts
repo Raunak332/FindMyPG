@@ -21,6 +21,20 @@ export type MediaTypeValue = (typeof MEDIA_TYPE)[keyof typeof MEDIA_TYPE];
 
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 export const MAX_BATCH_IDS = 20;
+/**
+ * Multipart limits: one file plus the mediaType field. Anything more is
+ * refused before it is read, so a request cannot smuggle extra files.
+ */
+export const MULTIPART_LIMITS = {
+  fileSize: MAX_FILE_SIZE_BYTES,
+  files: 1,
+  fields: 2,
+  parts: 3,
+  fieldSize: 1024,
+  headerPairs: 50,
+} as const;
+/** Objects are never overwritten (new key per upload), so caches may keep them. */
+export const MEDIA_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 export const IDEMPOTENCY_KEY_MAX_LENGTH = 128;
 
 export const MIME_BY_MEDIA_TYPE: Record<MediaTypeValue, readonly string[]> = {

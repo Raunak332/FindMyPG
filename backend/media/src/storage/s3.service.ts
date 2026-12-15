@@ -1,13 +1,16 @@
 import {
   DeleteObjectCommand,
   HeadBucketCommand,
+  PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
-import { Upload } from '@aws-sdk/lib-storage';
 import { Injectable, Logger } from '@nestjs/common';
 import { getEnv } from '../common/config/env.schema';
 import { s3UploadDuration } from '../common/metrics.interceptor';
-import type { MediaTypeValue } from '../common/constants';
+import { MEDIA_CACHE_CONTROL, type MediaTypeValue } from '../common/constants';
+
+/** Readiness probes run every few seconds; R2 bills each HeadBucket call. */
+const BUCKET_PING_CACHE_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class S3Service {
@@ -43,16 +46,20 @@ export class S3Service {
   ): Promise<void> {
     const end = s3UploadDuration.startTimer({ media_type: mediaType });
     try {
-      const upload = new Upload({
-        client: this.client,
-        params: {
+      // One PutObject is one Class A operation. (lib-storage's Upload splits
+      // files over 5 MB into a multipart upload: 4+ operations per photo.)
+      // Keys are never reused, so browsers and Cloudflare may cache forever,
+      // which keeps repeat views from becoming billable reads.
+      await this.client.send(
+        new PutObjectCommand({
           Bucket: this.bucket,
           Key: key,
           Body: body,
           ContentType: contentType,
-        },
-      });
-      await upload.done();
+          ContentLength: body.length,
+          CacheControl: MEDIA_CACHE_CONTROL,
+        }),
+      );
     } finally {
       end();
     }
@@ -67,12 +74,18 @@ export class S3Service {
     );
   }
 
+  private lastBucketPingOk = 0;
+
   async pingBucket(): Promise<void> {
+    if (Date.now() - this.lastBucketPingOk < BUCKET_PING_CACHE_MS) {
+      return;
+    }
     await this.client.send(
       new HeadBucketCommand({
         Bucket: this.bucket,
       }),
     );
+    this.lastBucketPingOk = Date.now();
   }
 
   getBucket(): string {

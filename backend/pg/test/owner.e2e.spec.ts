@@ -32,6 +32,12 @@ function as(userId: string, role: Role): Record<string, string> {
   };
 }
 
+function mockLink(action: 'link' | 'unlink', mediaId: string) {
+  return nock(MEDIA_BASE)
+    .post(`/internal/v1/media/${mediaId}/${action}`)
+    .reply(200, { mediaId, linkCount: 1 });
+}
+
 function mockMediaBatch(ids: string[], times = 1): void {
   nock(MEDIA_BASE)
     .get('/internal/v1/media/batch')
@@ -241,6 +247,7 @@ describe('Owner dashboard API (e2e)', () => {
     await assign(OWNER_A, pgId);
 
     mockMediaBatch([NEW_PHOTO]);
+    const hold = mockLink('link', NEW_PHOTO); // kept safe from cleanup while pending
     const submit = await app.inject({
       method: 'POST',
       url: `/v1/owner/pgs/${pgId}/change-requests`,
@@ -248,6 +255,7 @@ describe('Owner dashboard API (e2e)', () => {
       payload: { pgName: 'New name', address: '12, 4th Cross, Koramangala', images: { add: [NEW_PHOTO] } },
     });
     expect(submit.statusCode).toBe(201);
+    expect(hold.isDone()).toBe(true);
     const request = submit.json();
     // unchanged address is dropped from the request
     expect(request.payload.changes).toEqual({ pgName: 'New name', images: { add: [NEW_PHOTO], remove: [] } });
@@ -267,12 +275,14 @@ describe('Owner dashboard API (e2e)', () => {
     mockMediaBatch([NEW_PHOTO]); // validate on approve
     nock(MEDIA_BASE).post(`/internal/v1/media/${NEW_PHOTO}/link`).reply(200, { mediaId: NEW_PHOTO, linkCount: 1 });
     mockMediaBatch([NEW_PHOTO], 3); // detail reads
+    const release = mockLink('unlink', NEW_PHOTO); // listing now holds its own link
     const approve = await app.inject({
       method: 'POST',
       url: `/v1/admin/pg-change-requests/${request.id}/approve`,
       headers: as(ADMIN, 'ADMIN'),
     });
     expect(approve.statusCode).toBe(200);
+    expect(release.isDone()).toBe(true);
     expect(approve.json().status).toBe('APPROVED');
     const pg = await prisma.pg.findUnique({ where: { pgId }, include: { media: true } });
     expect(pg?.pgName).toBe('New name');
@@ -284,6 +294,63 @@ describe('Owner dashboard API (e2e)', () => {
       headers: as(ADMIN, 'ADMIN'),
     });
     expect(again.statusCode).toBe(409);
+  });
+
+  it('releases held photos when a request is cancelled or rejected', async () => {
+    const pgId = await createPg('Name');
+    await assign(OWNER_A, pgId);
+    const submitWithPhoto = async () => {
+      mockMediaBatch([NEW_PHOTO]);
+      mockLink('link', NEW_PHOTO);
+      const res = await app.inject({
+        method: 'POST',
+        url: `/v1/owner/pgs/${pgId}/change-requests`,
+        headers: as(OWNER_A, 'OWNER'),
+        payload: { images: { add: [NEW_PHOTO] } },
+      });
+      expect(res.statusCode).toBe(201);
+      expect(res.json().payload.photosHeld).toBeUndefined(); // internal marker
+      return res.json().id as string;
+    };
+
+    const first = await submitWithPhoto();
+    const cancelRelease = mockLink('unlink', NEW_PHOTO);
+    expect((await app.inject({ method: 'DELETE', url: `/v1/owner/change-requests/${first}`, headers: as(OWNER_A, 'OWNER') })).statusCode).toBe(204);
+    expect(cancelRelease.isDone()).toBe(true);
+
+    const second = await submitWithPhoto();
+    const rejectRelease = mockLink('unlink', NEW_PHOTO);
+    mockMediaBatch([NEW_PHOTO], 2);
+    const reject = await app.inject({
+      method: 'POST',
+      url: `/v1/admin/pg-change-requests/${second}/reject`,
+      headers: as(ADMIN, 'ADMIN'),
+      payload: { note: 'blurry' },
+    });
+    expect(reject.statusCode).toBe(200);
+    expect(rejectRelease.isDone()).toBe(true);
+  });
+
+  it('never releases photos of requests made before holds existed', async () => {
+    const pgId = await createPg('Name');
+    await assign(OWNER_A, pgId);
+    const legacy = await prisma.pgChangeRequest.create({
+      data: {
+        pgId,
+        ownerId: OWNER_A,
+        type: 'UPDATE_DETAILS',
+        payload: { changes: { images: { add: [NEW_PHOTO], remove: [] } }, previous: {} },
+      },
+    });
+    const unexpected = mockLink('unlink', NEW_PHOTO);
+    mockMediaBatch([NEW_PHOTO], 2);
+    await app.inject({
+      method: 'POST',
+      url: `/v1/admin/pg-change-requests/${legacy.id}/reject`,
+      headers: as(ADMIN, 'ADMIN'),
+      payload: {},
+    });
+    expect(unexpected.isDone()).toBe(false);
   });
 
   it('owner can cancel; admin can reject', async () => {
