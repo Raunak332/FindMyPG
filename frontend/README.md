@@ -22,8 +22,43 @@ npm start
 |---|---|
 | `EXPO_PUBLIC_API_URL` | Auth gateway URL (default `http://localhost:8080`) |
 | `EXPO_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key |
+| `EXPO_PUBLIC_TURNSTILE_BASE_URL` | Page address the CAPTCHA runs under (default `https://findmypg.com`). Its host must be allowed in the Turnstile widget settings. |
 | `EXPO_PUBLIC_CAPTCHA_MOCK` | Set to `test-pass` for local dev without Turnstile |
 | `EXPO_PUBLIC_BIOMETRIC_MOCK` | Set to `true` to skip biometric prompts in dev |
+
+## Android test build (APK)
+
+Builds an APK you install straight on a phone, no Play Store. Builds run in
+Expo's cloud (free plan is enough).
+
+1. Make a free account at https://expo.dev/signup.
+2. In `frontend/`: `npm install -g eas-cli`, then `eas login` and `eas init`
+   (links the app to your account and adds its project id to `app.json`; commit that change).
+3. Tell the build where the backend is (the `https://` domain from the deploy guide, no trailing slash):
+
+   ```bash
+   eas env:create --environment preview --name EXPO_PUBLIC_API_URL \
+     --value https://<your-domain> --visibility plaintext
+   ```
+
+   Change it later with `eas env:update`. The build refuses to start without an
+   `https://` address, so a test build can never point at `localhost`.
+4. `eas build --platform android --profile preview`. Say yes when it offers to
+   create an Android keystore. After 10 to 20 minutes it prints a link and a QR code.
+5. Open the link on the phone, download the APK and install it (allow
+   "Install unknown apps" for your browser when Android asks).
+
+The `preview` profile uses Cloudflare's Turnstile **test** site key, which
+matches the test secret in `deploy/.env.example`. Login works only for numbers
+in the server's `OTP_TEST_NUMBERS`, with their fixed codes, until WhatsApp OTP
+is set up. Before a public launch, put a real Turnstile site key in `eas.json`
+(and the matching secret on the server).
+
+Builds can also start from GitHub: in the Expo dashboard, open the project,
+then Project settings > GitHub, connect the repo with base directory `frontend`.
+
+Without Expo's cloud, `eas build --platform android --profile preview --local`
+builds on your own computer (needs Java 17 and the Android SDK).
 
 ## Platform targets
 

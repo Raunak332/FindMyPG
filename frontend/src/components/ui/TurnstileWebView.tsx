@@ -28,11 +28,13 @@ export function TurnstileWebView({ onToken, onError, resetKey = 0 }: TurnstileWe
       <style>body{margin:0;display:flex;justify-content:center;align-items:center;min-height:80px;background:#F8F8F6;}</style>
     </head>
     <body>
-      <div class="cf-turnstile" data-sitekey="${env.turnstileSiteKey}" data-callback="onSuccess"></div>
+      <div class="cf-turnstile" data-sitekey="${env.turnstileSiteKey}" data-callback="onSuccess"
+        data-expired-callback="onExpired" data-error-callback="onFail"></div>
       <script>
-        function onSuccess(token) {
-          window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'token', token }));
-        }
+        function send(msg) { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); }
+        function onSuccess(token) { send({ type: 'token', token: token }); }
+        function onExpired() { send({ type: 'expired' }); }
+        function onFail() { send({ type: 'error' }); }
       </script>
     </body>
     </html>
@@ -43,6 +45,8 @@ export function TurnstileWebView({ onToken, onError, resetKey = 0 }: TurnstileWe
       const data = JSON.parse(event.nativeEvent.data) as { type?: string; token?: string };
       if (data.type === 'token' && data.token) {
         onToken(data.token);
+      } else if (data.type === 'expired' || data.type === 'error') {
+        onError?.();
       }
     } catch {
       onError?.();
@@ -64,7 +68,11 @@ export function TurnstileWebView({ onToken, onError, resetKey = 0 }: TurnstileWe
     <View style={styles.container}>
       <WebView
         key={resetKey}
-        source={{ html }}
+        // Turnstile refuses to run on about:blank, which is the page's origin
+        // without a baseUrl. The host must be allowed in the Turnstile widget
+        // settings (Cloudflare's test keys allow any host).
+        source={{ html, baseUrl: env.turnstileBaseUrl }}
+        originWhitelist={['*']}
         onMessage={handleMessage}
         onError={() => onError?.()}
         style={styles.webview}

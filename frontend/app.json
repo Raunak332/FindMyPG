@@ -42,6 +42,12 @@
     "web": {
       "bundler": "metro",
       "backgroundColor": "#FFFFFF"
+    },
+    "owner": "raunakshalya",
+    "extra": {
+      "eas": {
+        "projectId": "7981151a-ae2d-42e3-95b2-cc21b8797d2f"
+      }
     }
   }
 }
