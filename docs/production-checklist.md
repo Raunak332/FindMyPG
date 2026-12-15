@@ -41,12 +41,14 @@ anyone holding the internal service key.
 | `CORS_ORIGINS` | the owner dashboard and website origins, e.g. `https://owners.findmypg.com,https://findmypg.com`. Native apps need nothing here. |
 | `METRICS_TOKEN` | optional; set it to scrape `/metrics` with header `x-metrics-token`. Unset = `/metrics` returns 404. |
 | `ENABLE_API_DOCS` | leave unset (Swagger is off in production) |
-| `SMS_HOURLY_CAP`, `SMS_DAILY_CAP` | caps on OTP messages; size them to your WhatsApp budget |
+| `SMS_HOURLY_CAP`, `SMS_DAILY_CAP` | caps on OTP messages across all numbers (default 100/hour, 500/day); size them to your WhatsApp budget. See [spending-protection.md](spending-protection.md). |
 
 ### Media
 
 `S3_*`, `MEDIA_BUCKET`, `MEDIA_PUBLIC_BASE_URL`. The bucket must allow public
-read of objects (images are served by URL) but not listing.
+read of objects (images are served by URL) but not listing. Upload quotas and
+the storage cap (`MEDIA_*`, defaults keep R2 inside its free tier) are in
+[spending-protection.md](spending-protection.md).
 
 ## Owner dashboard (Vercel)
 

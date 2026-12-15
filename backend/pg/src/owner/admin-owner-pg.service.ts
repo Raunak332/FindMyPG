@@ -12,6 +12,7 @@ import {
   resolvePagination,
 } from '../common/pagination/pagination.util';
 import { MediaClient } from '../media/media.client';
+import { heldPhotoIds, releasePhotos } from './held-photos';
 import { PrismaService } from '../prisma/prisma.module';
 import { RedisService } from '../redis/redis.module';
 import type { CreatePgDto } from '../pg/dto/create-pg.dto';
@@ -237,6 +238,8 @@ export class AdminOwnerPgService {
           ? await this.applyDetailsChange(adminId, row, requestId)
           : await this.applyNewPg(adminId, row, requestId);
       await this.redis.invalidateSearchCache();
+      // The listing now holds its own link to each photo.
+      await releasePhotos(this.mediaClient, heldPhotoIds(row.payload), requestId);
       return result;
     } catch (error) {
       // Put it back so the admin can retry or reject.
@@ -250,6 +253,7 @@ export class AdminOwnerPgService {
 
   async reject(adminId: string, id: string, note?: string) {
     const row = await this.claim(id, adminId, 'REJECTED', note);
+    await releasePhotos(this.mediaClient, heldPhotoIds(row.payload));
     if (row.pgId) {
       await this.audit.record({
         pgId: row.pgId,

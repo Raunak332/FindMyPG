@@ -10,16 +10,19 @@ import {
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import FormData from 'form-data';
 import { firstValueFrom } from 'rxjs';
+import { getClientIp } from '../common/client-ip';
 import { getEnv } from '../common/config/env.schema';
 import {
   IDEMPOTENCY_KEY_HEADER,
   INTERNAL_SERVICE_KEY_HEADER,
+  KILL_SWITCH,
   REQUEST_ID_HEADER,
   USER_ID_HEADER,
   USER_ROLE_HEADER,
 } from '../common/constants';
 import { ErrorCode } from '../common/error-codes';
 import { AdminAuditService } from '../admin-audit/admin-audit.service';
+import { RedisService } from '../redis/redis.module';
 import { UsersClient } from '../users/users.client';
 import type { AuthUser } from './jwt-auth.guard';
 import {
@@ -50,6 +53,7 @@ export class ProxyService {
     private readonly http: HttpService,
     private readonly adminAudit: AdminAuditService,
     private readonly usersClient: UsersClient,
+    private readonly redis: RedisService,
   ) {
     this.internalKey = getEnv().INTERNAL_SERVICE_KEY;
   }
@@ -63,7 +67,10 @@ export class ProxyService {
     const path = url.pathname;
     const query = url.search;
 
-    if (path.startsWith('/v1/admin/users') && url.searchParams.has('phoneNumber')) {
+    if (
+      path.startsWith('/v1/admin/users') &&
+      url.searchParams.has('phoneNumber')
+    ) {
       throw new BadRequestException({
         code: ErrorCode.VALIDATION_ERROR,
         message: 'phoneNumber filter is not supported on admin user list',
@@ -81,6 +88,10 @@ export class ProxyService {
     }
 
     checkRouteAuthorization(req.method, path, user.userId, user.role);
+
+    if (req.method === 'POST' && path === '/v1/media/upload') {
+      await this.guardUpload(req, user);
+    }
 
     if (requiresCompleteProfile(req.method, path, user.userId, user.role)) {
       const requestId = req.headers[REQUEST_ID_HEADER];
@@ -110,11 +121,7 @@ export class ProxyService {
     }
 
     const auditMapping = resolveAdminAuditMapping(req.method, path);
-    if (
-      auditMapping &&
-      response.status >= 200 &&
-      response.status < 300
-    ) {
+    if (auditMapping && response.status >= 200 && response.status < 300) {
       let responseBody: unknown;
       try {
         responseBody = JSON.parse(response.data.toString());
@@ -144,10 +151,25 @@ export class ProxyService {
       }
     }
 
-    reply
-      .status(response.status)
-      .headers(responseHeaders)
-      .send(response.data);
+    reply.status(response.status).headers(responseHeaders).send(response.data);
+  }
+
+  /**
+   * Uploads write to Cloudflare R2 (billed past the free tier), so they get
+   * their own kill switch and a much tighter rate limit than other calls.
+   * The Media Service then enforces daily and storage quotas.
+   */
+  private async guardUpload(
+    req: FastifyRequest,
+    user: AuthUser,
+  ): Promise<void> {
+    if (await this.redis.isKillSwitchOn(KILL_SWITCH.UPLOADS)) {
+      throw new ServiceUnavailableException({
+        code: ErrorCode.UPLOADS_PAUSED,
+        message: 'Photo uploads are paused',
+      });
+    }
+    await this.redis.checkUploadRateLimit(getClientIp(req), user.userId);
   }
 
   private buildHeaders(
@@ -220,15 +242,30 @@ export class ProxyService {
     const parts = req.parts();
     const form = new FormData();
 
-    for await (const part of parts) {
-      if (part.type === 'file') {
-        form.append(part.fieldname, part.file, {
-          filename: part.filename,
-          contentType: part.mimetype,
-        });
-      } else {
-        form.append(part.fieldname, part.value as string);
+    try {
+      for await (const part of parts) {
+        if (part.type === 'file') {
+          form.append(part.fieldname, part.file, {
+            filename: part.filename,
+            contentType: part.mimetype,
+          });
+        } else {
+          form.append(part.fieldname, part.value as string);
+        }
       }
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (
+        code === 'FST_FILES_LIMIT' ||
+        code === 'FST_PARTS_LIMIT' ||
+        code === 'FST_FIELDS_LIMIT'
+      ) {
+        throw new BadRequestException({
+          code: ErrorCode.VALIDATION_ERROR,
+          message: 'Send exactly one file and the mediaType field',
+        });
+      }
+      throw error;
     }
 
     const formHeaders = form.getHeaders();

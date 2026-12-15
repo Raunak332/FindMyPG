@@ -25,6 +25,8 @@ private Docker network.
 | `backup.sh` | Daily database dump (cron, 03:00 IST) to `~/findmypg-backups`, optional copy to R2. |
 | `restore.sh` | Restores all databases from a backup folder. |
 | `make-admin.sh` | Makes a signed-up phone number an ADMIN. |
+| `kill-switch.sh` | Emergency stop for login messages and/or photo uploads (no restart). |
+| `disk-guard.sh` | Hourly (cron): frees disk space before it fills up. |
 
 ## First install
 
@@ -95,6 +97,17 @@ bash ~/findmypg/deploy/backup.sh                                  # back up now
 bash ~/findmypg/deploy/restore.sh ~/findmypg-backups/<date>       # restore (asks first)
 ```
 
+## Spending protection
+
+Uploads and login messages have quotas, rate limits and a global daily budget,
+and `kill-switch.sh` stops either instantly. Details, and the free billing
+alerts to set in Cloudflare: [docs/spending-protection.md](../docs/spending-protection.md).
+
+```bash
+bash ~/findmypg/deploy/kill-switch.sh on all     # stop anything that costs money
+bash ~/findmypg/deploy/kill-switch.sh status
+```
+
 ## Moving to another server (for example Oracle to AWS)
 
 Everything that matters is in three places: the databases (backups),
@@ -122,7 +135,7 @@ point `DATABASE_URL`/`REDIS_URL` at them and restore the same dumps there.
   2026). This stack uses well under 1 GB when idle.
 - Oracle may reclaim Always Free VMs that look idle for 7 days (CPU, network
   and memory all under 20%). A test server will look idle. Upgrading the
-  account to Pay As You Go stops this; you are still not charged while you stay
-  within Always Free limits. Set a budget alert to be safe.
+  account to Pay As You Go stops this, but makes the account chargeable: we
+  stay on Free Tier (it cannot be billed) unless that is decided on purpose.
 - If creating the ARM VM fails with "Out of capacity", try another
   availability domain or retry later.

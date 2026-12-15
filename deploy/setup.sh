@@ -134,6 +134,8 @@ start_stack() {
   cd "$DEPLOY_DIR"
   docker_cmd compose up -d --build --remove-orphans
   docker_cmd image prune -f >/dev/null
+  # Each rebuild leaves cache behind; without this it slowly fills the disk.
+  docker_cmd builder prune -f --filter until=168h >/dev/null 2>&1 || true
   local domain; domain="$(env_get API_DOMAIN)"
   say "Waiting for https://$domain/health/ready"
   for _ in $(seq 1 60); do
@@ -156,6 +158,12 @@ install_backup_cron() {
   $SUDO chmod 644 /etc/cron.d/findmypg-backup
 }
 
+install_disk_guard_cron() {
+  local line="5 * * * * $USER bash $DEPLOY_DIR/disk-guard.sh >> $HOME/findmypg-backups/disk-guard.log 2>&1"
+  echo "$line" | $SUDO tee /etc/cron.d/findmypg-disk-guard >/dev/null
+  $SUDO chmod 644 /etc/cron.d/findmypg-disk-guard
+}
+
 install_docker
 open_firewall
 add_swap
@@ -164,4 +172,5 @@ check_env
 update_code
 start_stack
 install_backup_cron
+install_disk_guard_cron
 say "Done. Daily database backups go to ~/findmypg-backups (see deploy/README.md)."

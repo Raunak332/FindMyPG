@@ -9,6 +9,13 @@ import { ErrorCode } from '../common/error-codes';
 import { USER_ROLE } from '../common/constants';
 import { normalizeContactPhone } from '../common/phone.util';
 import { MediaClient } from '../media/media.client';
+import {
+  PHOTOS_HELD_KEY,
+  heldPhotoIds,
+  holdPhotos,
+  releasePhotos,
+  withoutHoldMarker,
+} from './held-photos';
 import { PrismaService } from '../prisma/prisma.module';
 import { RedisService } from '../redis/redis.module';
 import { PgService, sortRooms, toRoomResponse } from '../pg/pg.service';
@@ -343,6 +350,8 @@ export class OwnerPgService {
         .map((k) => [k, previous[k] ?? null]),
     );
 
+    // Keep new photos from being cleaned up as unused while the request waits.
+    await holdPhotos(this.mediaClient, add, requestId);
     try {
       const created = await this.prisma.$transaction(async (tx) => {
         const row = await tx.pgChangeRequest.create({
@@ -354,6 +363,7 @@ export class OwnerPgService {
               changes,
               previous: pickedPrevious,
               ...(note ? { note } : {}),
+              ...(add.length > 0 ? { [PHOTOS_HELD_KEY]: true } : {}),
             } as Prisma.InputJsonValue,
           },
         });
@@ -372,6 +382,7 @@ export class OwnerPgService {
       });
       return toChangeRequestResponse(created);
     } catch (error) {
+      await releasePhotos(this.mediaClient, add, requestId);
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
@@ -395,14 +406,25 @@ export class OwnerPgService {
     if (pg.mediaIds?.length) {
       await this.mediaClient.validateAllExist(pg.mediaIds, requestId);
     }
-    const row = await this.prisma.pgChangeRequest.create({
-      data: {
-        ownerId,
-        type: 'NEW_PG',
-        payload: { pg, ...(note ? { note } : {}) } as unknown as Prisma.InputJsonValue,
-      },
-    });
-    return toChangeRequestResponse(row);
+    const photos = pg.mediaIds ?? [];
+    await holdPhotos(this.mediaClient, photos, requestId);
+    try {
+      const row = await this.prisma.pgChangeRequest.create({
+        data: {
+          ownerId,
+          type: 'NEW_PG',
+          payload: {
+            pg,
+            ...(note ? { note } : {}),
+            ...(photos.length > 0 ? { [PHOTOS_HELD_KEY]: true } : {}),
+          } as unknown as Prisma.InputJsonValue,
+        },
+      });
+      return toChangeRequestResponse(row);
+    } catch (error) {
+      await releasePhotos(this.mediaClient, photos, requestId);
+      throw error;
+    }
   }
 
   async cancelChangeRequest(ownerId: string, id: string) {
@@ -410,6 +432,10 @@ export class OwnerPgService {
       where: { id, ownerId, status: 'PENDING' },
       data: { status: 'CANCELLED' },
     });
+    if (result.count === 1) {
+      const row = await this.prisma.pgChangeRequest.findUnique({ where: { id } });
+      await releasePhotos(this.mediaClient, heldPhotoIds(row?.payload));
+    }
     if (result.count === 0) {
       const exists = await this.prisma.pgChangeRequest.findFirst({
         where: { id, ownerId },
@@ -490,7 +516,7 @@ export function toChangeRequestResponse(row: {
     ownerId: row.ownerId,
     type: row.type,
     status: row.status,
-    payload: row.payload,
+    payload: withoutHoldMarker(row.payload),
     reviewNote: row.reviewNote,
     reviewedBy: row.reviewedBy,
     reviewedAt: row.reviewedAt?.toISOString() ?? null,

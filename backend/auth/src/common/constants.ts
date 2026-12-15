@@ -29,9 +29,30 @@ export const OTP_SEND_LIMIT_PER_PHONE = 3;
 export const OTP_SEND_WINDOW_SEC = 900;
 export const OTP_SEND_IP_PER_MIN = 10;
 export const OTP_SEND_IP_PER_DAY = 30;
+/** Each WhatsApp/SMS login message costs money: cap any one number per day. */
+export const OTP_SEND_PHONE_PER_DAY = 10;
+/** Photo uploads (R2 write operations and storage). */
+export const UPLOAD_USER_PER_MIN = 10;
+export const UPLOAD_USER_PER_HOUR = 60;
+export const UPLOAD_IP_PER_MIN = 20;
+/** Redis flags set by deploy/kill-switch.sh; see RedisService.isKillSwitchOn. */
+export const KILL_SWITCH = {
+  OTP: 'otp',
+  UPLOADS: 'uploads',
+} as const;
+export type KillSwitch = (typeof KILL_SWITCH)[keyof typeof KILL_SWITCH];
 export const RATE_LIMIT_IP_PER_MIN = 100;
 export const RATE_LIMIT_USER_PER_MIN = 300;
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+/** Same limits as the Media Service: one file plus the mediaType field. */
+export const MULTIPART_LIMITS = {
+  fileSize: MAX_FILE_SIZE_BYTES,
+  files: 1,
+  fields: 2,
+  parts: 3,
+  fieldSize: 1024,
+  headerPairs: 50,
+} as const;
 
 export const INDIAN_PHONE_LOCAL = /^[6-9]\d{9}$/;
 export const INDIAN_PHONE_E164 = /^\+91[6-9]\d{9}$/;

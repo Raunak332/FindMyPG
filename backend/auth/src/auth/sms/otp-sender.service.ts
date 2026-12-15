@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { KILL_SWITCH } from '../../common/constants';
+import { ErrorCode } from '../../common/error-codes';
+import { RedisService } from '../../redis/redis.module';
 import { getEnv } from '../../common/config/env.schema';
 import { MockSmsProvider } from './mock.provider';
 import { NoneSmsProvider } from './none.provider';
@@ -16,6 +19,11 @@ import { WhatsAppCloudOtpProvider } from './whatsapp-cloud.provider';
  * Customer and owner login both send through this, so adding a provider
  * (e.g. MSG91 SMS) means implementing SmsProvider and adding one case here.
  * Numbers in OTP_TEST_NUMBERS are never sent anything.
+ *
+ * Spending guards live here so no caller can skip them: every real message
+ * first passes the `otp` kill switch and reserves one unit of the hourly and
+ * daily message budget (SMS_HOURLY_CAP / SMS_DAILY_CAP). Test numbers cost
+ * nothing and bypass both, so the admin can still log in during a lockdown.
  */
 @Injectable()
 export class OtpSenderService implements SmsProvider {
@@ -29,6 +37,7 @@ export class OtpSenderService implements SmsProvider {
     twilio: TwilioSmsProvider,
     none: NoneSmsProvider,
     private readonly testNumbers: TestNumbersService,
+    private readonly redis: RedisService,
   ) {
     switch (getEnv().SMS_PROVIDER) {
       case 'none':
@@ -58,6 +67,13 @@ export class OtpSenderService implements SmsProvider {
 
   async sendOtp(phoneNumber: string, otp: string): Promise<void> {
     if (this.testNumbers.fixedCodeFor(phoneNumber) !== undefined) return;
+    if (await this.redis.isKillSwitchOn(KILL_SWITCH.OTP)) {
+      throw new ServiceUnavailableException({
+        code: ErrorCode.SMS_TEMPORARILY_UNAVAILABLE,
+        message: 'SMS temporarily unavailable',
+      });
+    }
+    await this.redis.reserveSmsBudget();
     return this.provider.sendOtp(phoneNumber, otp);
   }
 }

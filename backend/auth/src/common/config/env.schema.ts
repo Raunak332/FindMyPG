@@ -44,8 +44,13 @@ export const envSchema = z.object({
     .enum(['mock', 'turnstile', 'recaptcha-v3'])
     .default('mock'),
   TURNSTILE_SECRET_KEY: z.string().optional(),
-  SMS_HOURLY_CAP: z.coerce.number().int().positive().default(2000),
-  SMS_DAILY_CAP: z.coerce.number().int().positive().default(20000),
+  /**
+   * Hard caps on login messages sent, across all numbers (each one costs
+   * money with WhatsApp/SMS). Past a cap, logins pause until the hour/day
+   * (UTC) rolls over. Raise them deliberately as real usage grows.
+   */
+  SMS_HOURLY_CAP: z.coerce.number().int().positive().default(100),
+  SMS_DAILY_CAP: z.coerce.number().int().positive().default(500),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   /**
    * Comma-separated browser origins allowed to call the API (owner dashboard,
