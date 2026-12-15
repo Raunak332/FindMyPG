@@ -65,8 +65,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <strong>{name ?? (isAdmin ? 'Admin' : 'Owner')}</strong>
             {session && displayPhone(`+91${session.phone}`)}
           </div>
-          <button className="btn inverse sm" onClick={() => void signOut()}>
-            <LogOut size={14} /> Sign out
+          <button className="btn inverse sm" onClick={() => void signOut()} aria-label="Sign out">
+            <LogOut size={14} /> <span className="hide-xs">Sign out</span>
           </button>
         </div>
       </aside>

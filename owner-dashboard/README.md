@@ -35,7 +35,7 @@ npm run dev        # http://localhost:5174, proxies /v1 to API_PROXY_TARGET (def
 npm run build      # type-check + production build to dist/
 ```
 
-For production set `VITE_API_BASE_URL` to the gateway URL (e.g. `https://api.findmypg.in`) and serve `dist/` as a static site with SPA fallback to `index.html` (e.g. `owner.findmypg.in`). The gateway already allows cross-origin requests.
+For production set `VITE_API_BASE_URL` to the gateway URL (e.g. `https://api.findmypg.in`) and `VITE_TURNSTILE_SITE_KEY` to the Cloudflare Turnstile site key, and serve `dist/` as a static site with SPA fallback to `index.html` (e.g. `owner.findmypg.in`). `vercel.json` sets the SPA fallback and security headers (CSP, no framing). Add the dashboard origin to `CORS_ORIGINS` on the gateway, which only allows listed browser origins in production. See `docs/production-checklist.md`.
 
 SMS is still mocked: the OTP is printed in the Auth Service log (`[MOCK SMS] OTP for +91…`).
 

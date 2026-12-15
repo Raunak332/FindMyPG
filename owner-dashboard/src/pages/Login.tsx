@@ -3,6 +3,7 @@ import { BarChart2, Clock, Shield } from 'react-feather';
 import { ApiError, errorMessage } from '../api/client';
 import { authApi } from '../api/endpoints';
 import { BrandMark } from '../components/AppShell';
+import { Turnstile, TURNSTILE_SITE_KEY } from '../components/Turnstile';
 import { Button, Field, TextInput } from '../components/ui';
 import { useSession } from '../session';
 
@@ -16,6 +17,9 @@ export function LoginPage() {
   const [otp, setOtp] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const captchaReady = !TURNSTILE_SITE_KEY || !!captchaToken;
 
   const validPhone = /^[6-9]\d{9}$/.test(phone);
 
@@ -25,11 +29,16 @@ export function LoginPage() {
       setError('Enter a valid 10-digit mobile number');
       return;
     }
+    if (!captchaReady) {
+      setError('Please complete the security check below');
+      return;
+    }
+    const token = captchaToken ?? undefined;
     setBusy(true);
     setError(null);
     try {
-      if (mode === 'owner') await authApi.sendOwnerOtp(phone);
-      else await authApi.sendAdminOtp(phone);
+      if (mode === 'owner') await authApi.sendOwnerOtp(phone, token);
+      else await authApi.sendAdminOtp(phone, token);
       setStep('otp');
       setOtp('');
     } catch (err) {
@@ -40,6 +49,8 @@ export function LoginPage() {
       );
     } finally {
       setBusy(false);
+      // Turnstile tokens are single-use: get a fresh one for "Resend code".
+      if (TURNSTILE_SITE_KEY) setCaptchaReset((n) => n + 1);
     }
   }
 
@@ -128,7 +139,7 @@ export function LoginPage() {
                   autoFocus
                 />
               </Field>
-              <Button type="submit" size="lg" block loading={busy} disabled={!validPhone}>
+              <Button type="submit" size="lg" block loading={busy} disabled={!validPhone || !captchaReady}>
                 Send code
               </Button>
             </form>
@@ -157,11 +168,12 @@ export function LoginPage() {
               <Button type="submit" size="lg" block loading={busy} disabled={otp.length !== 6}>
                 Verify and sign in
               </Button>
-              <Button variant="ghost" onClick={() => void sendOtp()} disabled={busy}>
+              <Button variant="ghost" onClick={() => void sendOtp()} disabled={busy || !captchaReady}>
                 Resend code
               </Button>
             </form>
           )}
+          <Turnstile onToken={setCaptchaToken} resetKey={captchaReset} />
         </div>
       </section>
     </div>

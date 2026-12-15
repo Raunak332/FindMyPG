@@ -65,6 +65,7 @@ interface RequestOptions {
   body?: unknown;
   form?: FormData;
   auth?: boolean;
+  headers?: Record<string, string>;
 }
 
 let refreshing: Promise<boolean> | null = null;
@@ -90,7 +91,7 @@ async function refresh(): Promise<boolean> {
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const doFetch = () => {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...options.headers };
     if (options.body !== undefined) headers['content-type'] = 'application/json';
     if (options.auth !== false && session) headers.authorization = `Bearer ${session.accessToken}`;
     return fetch(`${BASE_URL}${path}`, {
