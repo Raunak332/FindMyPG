@@ -1,20 +1,30 @@
+# Build from the backend/ folder (the pnpm workspace root), e.g.
+#   docker build -f media/Dockerfile -t findmypg-media .
+# On Railway: root directory "backend", Dockerfile path "media/Dockerfile".
+# Run migrations before each deploy: npx prisma migrate deploy
+
 # Stage 1: build
 FROM node:20-alpine AS build
-WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@9 --activate
-COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
-COPY . .
-RUN pnpm exec prisma generate
-RUN pnpm build
+RUN apk add --no-cache openssl
+RUN corepack enable && corepack prepare pnpm@9.12.3 --activate
+WORKDIR /repo
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY media/package.json media/
+RUN pnpm install --frozen-lockfile --filter ./media
+COPY media/ media/
+RUN pnpm --filter ./media run build
 
 # Stage 2: runtime
 FROM node:20-alpine
-WORKDIR /app
+RUN apk add --no-cache openssl
+ENV NODE_ENV=production
+WORKDIR /repo/media
 RUN addgroup -S app && adduser -S app -G app
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/prisma ./prisma
+COPY --from=build /repo/node_modules /repo/node_modules
+COPY --from=build /repo/media/node_modules ./node_modules
+COPY --from=build /repo/media/dist ./dist
+COPY --from=build /repo/media/prisma ./prisma
+COPY --from=build /repo/media/package.json ./package.json
 USER app
 EXPOSE 8083
 CMD ["node", "dist/main.js"]

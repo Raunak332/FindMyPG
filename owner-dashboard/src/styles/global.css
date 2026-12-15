@@ -72,7 +72,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Shell ─────────────────────────────────────────── */
-.shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+.shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
 .sidebar {
   background: var(--pine-950); color: #fff; padding: 20px 14px;
   display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh;
@@ -96,13 +96,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .crumb { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; }
 
 @media (max-width: 860px) {
-  .shell { grid-template-columns: 1fr; }
+  /* minmax(0, 1fr): wide content (tab bars) scrolls instead of widening the page.
+     auto 1fr rows: the header keeps its height when the page is short. */
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .sidebar { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px; }
   .brand { padding: 0 8px 0 0; }
   .sidebar-foot { margin: 0 0 0 auto; border: 0; padding: 0; flex-direction: row; align-items: center; }
   .sidebar-foot .who { display: none; }
   .main { padding: 20px 16px 48px; }
 }
+@media (max-width: 520px) {
+  .sidebar { flex-wrap: nowrap; gap: 2px; }
+  .brand small, .hide-xs { display: none; }
+  .nav-link { padding: 8px 8px; white-space: nowrap; }
+}
+@media (max-width: 420px) { .brand > div:not(.brand-mark) { display: none; } }
 
 /* ── Surfaces ─────────────────────────────────────── */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; }
@@ -183,7 +191,9 @@ textarea.textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px va
 .pg-card { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; color: inherit; transition: box-shadow 150ms, border-color 150ms; }
 .pg-card:hover { box-shadow: var(--shadow-md); border-color: var(--border-strong); text-decoration: none; }
 .pg-thumb { aspect-ratio: 16 / 9; background: var(--surface-muted); display: grid; place-items: center; color: var(--text-disabled); position: relative; }
-.pg-thumb img { width: 100%; height: 100%; object-fit: cover; }
+/* Absolute so a tall photo cannot stretch the 16:9 box. */
+.pg-thumb { overflow: hidden; }
+.pg-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .pg-thumb .badge { position: absolute; top: 10px; left: 10px; }
 .pg-card-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
 .stats { display: flex; gap: 20px; }
@@ -196,7 +206,8 @@ textarea.textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px va
 .room-type { font-weight: 700; display: flex; flex-direction: column; gap: 2px; align-self: center; }
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper .val { min-width: 64px; text-align: center; font-weight: 700; font-size: 17px; }
-@media (max-width: 960px) { .room-row { grid-template-columns: 1fr 1fr; } .room-type { grid-column: span 2; } }
+@media (max-width: 960px) { .room-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .room-type { grid-column: span 2; } }
+@media (max-width: 520px) { .room-row { grid-template-columns: minmax(0, 1fr); padding: 16px; } .room-type { grid-column: auto; } }
 
 /* ── Lists & tables ───────────────────────────────── */
 .list-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--border); color: inherit; }
@@ -260,3 +271,8 @@ a.list-row:hover { background: var(--surface-subtle); text-decoration: none; }
 .segmented button { border: 0; background: transparent; height: 36px; border-radius: var(--radius-sm); font-weight: 600; font-size: 14px; cursor: pointer; color: var(--text-secondary); }
 .segmented button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 @media (max-width: 860px) { .auth-page { grid-template-columns: 1fr; } .auth-hero { display: none; } }
+
+.turnstile {
+  margin-top: 16px;
+  min-height: 65px;
+}

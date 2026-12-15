@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   CanActivate,
   ExecutionContext,
   Injectable,
@@ -13,6 +14,25 @@ import { IS_PUBLIC_KEY } from '../common/public.decorator';
 import { RedisService } from '../redis/redis.module';
 import { AuthJwtService, type VerifiedAccessToken } from '../auth/jwt.service';
 import { PrismaService } from '../prisma/prisma.module';
+
+/**
+ * Per-IP limits for unauthenticated auth endpoints. OTP send has its own
+ * phone + IP limits in AuthService; these cap guessing and refresh abuse.
+ */
+const PUBLIC_AUTH_LIMITS: Record<string, { bucket: string; perMin: number }> = {
+  '/v1/auth/otp/verify': { bucket: 'otp-verify', perMin: 20 },
+  '/v1/auth/refresh': { bucket: 'refresh', perMin: 30 },
+  '/v1/owner-auth/otp/verify': { bucket: 'otp-verify', perMin: 20 },
+  '/v1/owner-auth/refresh': { bucket: 'refresh', perMin: 30 },
+};
+
+/** True for plain paths: no percent-encoding, dot segments or empty segments. */
+export function isCanonicalPath(path: string): boolean {
+  if (!path.startsWith('/') || /[%\\]/.test(path) || path.includes('//')) {
+    return false;
+  }
+  return !path.split('/').some((seg) => seg === '.' || seg === '..');
+}
 
 /** Which kind of access token a path accepts. */
 export type TokenScope = 'owner' | 'customer' | 'either';
@@ -57,6 +77,27 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<FastifyRequest>();
+    const path = request.url.split('?')[0] ?? '';
+
+    // Route checks below compare raw path prefixes. Refuse paths that a
+    // downstream router would read differently (`%61dmin`, `/../`, `//`).
+    if (!isCanonicalPath(path)) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'Malformed request path',
+      });
+    }
+
+    const publicLimit = PUBLIC_AUTH_LIMITS[path];
+    if (publicLimit) {
+      await this.redis.checkPublicAuthRateLimit(
+        publicLimit.bucket,
+        getClientIp(request),
+        publicLimit.perMin,
+      );
+    }
+
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -64,9 +105,6 @@ export class JwtAuthGuard implements CanActivate {
     if (isPublic) {
       return true;
     }
-
-    const request = context.switchToHttp().getRequest<FastifyRequest>();
-    const path = request.url.split('?')[0] ?? '';
 
     if (this.isJwtExempt(path)) {
       return true;

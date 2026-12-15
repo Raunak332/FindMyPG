@@ -23,8 +23,8 @@ const qs = (params: Record<string, string | number | undefined>) => {
 // ─── Sign-in ────────────────────────────────────────────────────────────────
 
 export const authApi = {
-  sendOwnerOtp: (phoneNumber: string) =>
-    api('/v1/owner-auth/otp/send', { method: 'POST', body: { phoneNumber }, auth: false }),
+  sendOwnerOtp: (phoneNumber: string, captchaToken?: string) =>
+    api('/v1/owner-auth/otp/send', { method: 'POST', body: { phoneNumber, captchaToken }, auth: false }),
   verifyOwnerOtp: async (phoneNumber: string, otp: string): Promise<Session> => {
     const r = await api<{ ownerId: string; accessToken: string; refreshToken: string }>(
       '/v1/owner-auth/otp/verify',
@@ -32,8 +32,8 @@ export const authApi = {
     );
     return { kind: 'owner', accessToken: r.accessToken, refreshToken: r.refreshToken, phone: phoneNumber, subjectId: r.ownerId };
   },
-  sendAdminOtp: (phoneNumber: string) =>
-    api('/v1/auth/otp/send', { method: 'POST', body: { phoneNumber, intent: 'LOGIN' }, auth: false }),
+  sendAdminOtp: (phoneNumber: string, captchaToken?: string) =>
+    api('/v1/auth/otp/send', { method: 'POST', body: { phoneNumber, intent: 'LOGIN', captchaToken }, auth: false }),
   verifyAdminOtp: async (phoneNumber: string, otp: string) => {
     const r = await api<{ userId: string; accessToken: string; refreshToken: string; role: string }>(
       '/v1/auth/otp/verify',
@@ -74,9 +74,15 @@ export const ownerApi = {
   cancelRequest: (id: string) => api<void>(`/v1/owner/change-requests/${id}`, { method: 'DELETE' }),
   uploadPhoto: (file: File) => {
     const form = new FormData();
-    form.append('mediaType', 'PG_IMAGE');
+    // The media service only accepts IMAGE | VIDEO | DOCUMENT and requires
+    // an idempotency key on every upload.
+    form.append('mediaType', 'IMAGE');
     form.append('file', file);
-    return api<{ mediaId: string; url: string }>('/v1/media/upload', { method: 'POST', form });
+    return api<{ mediaId: string; url: string }>('/v1/media/upload', {
+      method: 'POST',
+      form,
+      headers: { 'X-Idempotency-Key': crypto.randomUUID() },
+    });
   },
 };
 

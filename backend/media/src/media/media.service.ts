@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
@@ -20,11 +21,12 @@ import {
   type MediaTypeValue,
 } from '../common/constants';
 import { ErrorCode } from '../common/error-codes';
-import { IDEMPOTENCY_KEY_HEADER } from '../common/constants';
+import { IDEMPOTENCY_KEY_HEADER, USER_ROLE } from '../common/constants';
 import { parseUuidList } from '../common/uuid.pipe';
 import { PrismaService } from '../prisma/prisma.module';
 import { S3Service } from '../storage/s3.service';
 import { IdempotencyService } from './idempotency.service';
+import { stripImageMetadata } from './strip-metadata';
 
 export interface MediaItemResponse {
   mediaId: string;
@@ -68,6 +70,14 @@ export class MediaService {
     }
 
     const mediaType = this.parseMediaTypeField(mediaTypeField);
+    // Customers and owners only ever upload photos. Videos and PDFs in a
+    // public bucket would let anyone host arbitrary files on our domain.
+    if (mediaType !== MEDIA_TYPE.IMAGE && user.role !== USER_ROLE.ADMIN) {
+      throw new ForbiddenException({
+        code: ErrorCode.FORBIDDEN,
+        message: 'Only images can be uploaded',
+      });
+    }
     const fingerprint = IdempotencyService.computeUploadFingerprint(
       mediaType,
       fileBuffer,
@@ -90,7 +100,12 @@ export class MediaService {
       const ext = EXT_BY_MIME[detectedMime] ?? 'bin';
       const s3Key = `${S3_PREFIX_BY_MEDIA_TYPE[mediaType]}/${mediaId}/original.${ext}`;
 
-      await this.s3.uploadObject(s3Key, fileBuffer, detectedMime, mediaType);
+      // Drop EXIF GPS location, camera details and other metadata.
+      const stored =
+        mediaType === MEDIA_TYPE.IMAGE
+          ? stripImageMetadata(fileBuffer, detectedMime)
+          : fileBuffer;
+      await this.s3.uploadObject(s3Key, stored, detectedMime, mediaType);
 
       const s3Url = this.s3.buildPublicUrl(s3Key);
       const bucket = this.s3.getBucket();
@@ -103,7 +118,7 @@ export class MediaService {
           s3Url,
           mediaType: mediaType as MediaType,
           mimeType: detectedMime,
-          fileSize: BigInt(fileBuffer.length),
+          fileSize: BigInt(stored.length),
           uploadedBy: user.userId,
           linkCount: 0,
         },

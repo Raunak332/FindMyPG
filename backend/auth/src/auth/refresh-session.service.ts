@@ -61,10 +61,15 @@ export class RefreshSessionService {
       );
 
       const newSession = await this.prisma.$transaction(async (tx) => {
-        await tx.refreshSession.update({
-          where: { sessionId: active.sessionId },
+        // Claim the old session atomically: of two concurrent refreshes with
+        // the same token, only one may mint a new session.
+        const claimed = await tx.refreshSession.updateMany({
+          where: { sessionId: active.sessionId, revokedAt: null },
           data: { revokedAt: new Date() },
         });
+        if (claimed.count !== 1) {
+          return null;
+        }
         return tx.refreshSession.create({
           data: {
             userId: active.userId,
@@ -75,6 +80,9 @@ export class RefreshSessionService {
           },
         });
       });
+      if (!newSession) {
+        return 'invalid';
+      }
 
       return {
         userId: active.userId,

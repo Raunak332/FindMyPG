@@ -4,10 +4,15 @@ import {
   IsArray,
   IsEnum,
   IsInt,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
-import { ROOM_TYPE, type RoomTypeValue } from '../../common/constants';
+import {
+  MAX_ROOMS_PER_TYPE,
+  ROOM_TYPE,
+  type RoomTypeValue,
+} from '../../common/constants';
 
 export class PatchPgRoomDto {
   @ApiProperty({ enum: ['SINGLE', 'DOUBLE', 'TRIPLE'] })
@@ -17,6 +22,7 @@ export class PatchPgRoomDto {
   @ApiProperty({ minimum: 0 })
   @IsInt()
   @Min(0)
+  @Max(MAX_ROOMS_PER_TYPE)
   availableRooms!: number;
 }
 

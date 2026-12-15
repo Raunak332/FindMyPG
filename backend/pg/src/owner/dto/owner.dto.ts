@@ -15,13 +15,17 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
 import {
+  MAX_DEPOSIT,
+  MAX_MONTHLY_RENT,
   MAX_PG_AMENITIES,
   MAX_PG_IMAGES,
+  MAX_ROOMS_PER_TYPE,
   ROOM_TYPE,
   type RoomTypeValue,
 } from '../../common/constants';
@@ -38,24 +42,28 @@ export class OwnerRoomUpdateDto {
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(MAX_MONTHLY_RENT)
   monthlyRent?: number;
 
   @ApiPropertyOptional({ minimum: 0, nullable: true })
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(MAX_DEPOSIT)
   deposit?: number | null;
 
   @ApiPropertyOptional({ minimum: 0 })
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(MAX_ROOMS_PER_TYPE)
   totalRooms?: number;
 
   @ApiPropertyOptional({ minimum: 0 })
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(MAX_ROOMS_PER_TYPE)
   availableRooms?: number;
 }
 
@@ -155,22 +163,26 @@ export class OwnerNewPgRoomDto {
   @ApiProperty({ minimum: 0 })
   @IsInt()
   @Min(0)
+  @Max(MAX_ROOMS_PER_TYPE)
   totalRooms!: number;
 
   @ApiProperty({ minimum: 0 })
   @IsInt()
   @Min(0)
+  @Max(MAX_ROOMS_PER_TYPE)
   availableRooms!: number;
 
   @ApiProperty({ minimum: 1 })
   @IsInt()
   @Min(1)
+  @Max(MAX_MONTHLY_RENT)
   monthlyRent!: number;
 
   @ApiPropertyOptional({ minimum: 0 })
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(MAX_DEPOSIT)
   deposit?: number;
 }
 

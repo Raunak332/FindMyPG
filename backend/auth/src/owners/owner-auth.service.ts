@@ -110,21 +110,28 @@ export class OwnerAuthService {
         message: 'OTP expired or not found',
       });
     }
+    // Reserve the attempt before comparing, so parallel guesses are counted.
+    const attempts = await this.redis.consumeOtpAttempt(e164, OWNER_OTP_INTENT);
+    const max = this.redis.maxOtpAttempts;
+    if (attempts > max) {
+      await this.redis.deleteOtp(e164, OWNER_OTP_INTENT);
+      await this.redis.setOtpLockout(e164);
+      throw lockout();
+    }
     if (!this.jwt.verifyOtp(dto.otp, record.hash)) {
-      record.attempts += 1;
-      if (record.attempts >= this.redis.maxOtpAttempts) {
+      if (attempts >= max) {
         await this.redis.deleteOtp(e164, OWNER_OTP_INTENT);
         await this.redis.setOtpLockout(e164);
         throw lockout();
       }
-      await this.redis.updateOtpAttempts(e164, OWNER_OTP_INTENT, record);
-      const remainingAttempts = this.redis.maxOtpAttempts - record.attempts;
+      const remainingAttempts = max - attempts;
       throw new BadRequestException({
         code: ErrorCode.INVALID_OTP,
         message: `Invalid OTP (${remainingAttempts} attempts remaining)`,
         details: [{ field: 'otp', message: 'Invalid OTP', remainingAttempts }],
       });
     }
+
     await this.redis.deleteOtp(e164, OWNER_OTP_INTENT);
 
     // Re-check: access may have been revoked while the OTP was in flight.
@@ -198,10 +205,14 @@ export class OwnerAuthService {
 
     const newRefreshToken = this.jwt.generateRefreshToken();
     const session = await this.prisma.$transaction(async (tx) => {
-      await tx.ownerRefreshSession.update({
-        where: { sessionId: active.sessionId },
+      // Only one of two concurrent refreshes with the same token may win.
+      const claimed = await tx.ownerRefreshSession.updateMany({
+        where: { sessionId: active.sessionId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      if (claimed.count !== 1) {
+        return null;
+      }
       return tx.ownerRefreshSession.create({
         data: {
           ownerId: active.ownerId,
@@ -212,6 +223,12 @@ export class OwnerAuthService {
         },
       });
     });
+    if (!session) {
+      throw new UnauthorizedException({
+        code: ErrorCode.UNAUTHORIZED,
+        message: 'Invalid refresh token',
+      });
+    }
     const { accessToken, expiresIn } = this.jwt.signOwnerAccessToken(active.ownerId);
     return {
       sessionId: session.sessionId,

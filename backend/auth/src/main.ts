@@ -26,8 +26,24 @@ async function bootstrap(): Promise<void> {
   );
 
   await app.register(cors, {
-    origin: true,
-    credentials: true,
+    origin: corsOrigins(env.CORS_ORIGINS, env.NODE_ENV),
+    // The API uses bearer tokens, never cookies.
+    credentials: false,
+  });
+
+  const fastify = app.getHttpAdapter().getInstance();
+  fastify.addHook('onSend', (request, reply, _payload, done) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'no-referrer');
+    if (env.NODE_ENV === 'production') {
+      reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    // Tokens and OTP responses must never be cached by proxies or browsers.
+    if (request.url.startsWith('/v1/auth') || request.url.startsWith('/v1/owner-auth')) {
+      reply.header('Cache-Control', 'no-store');
+    }
+    done();
   });
 
   await app.register(multipart, {
@@ -46,9 +62,26 @@ async function bootstrap(): Promise<void> {
   app.useGlobalFilters(new HttpExceptionFilter());
 
   await app.init();
-  await setupSwagger(app);
+  if (env.ENABLE_API_DOCS ?? env.NODE_ENV !== 'production') {
+    await setupSwagger(app);
+  }
 
   await app.listen(env.PORT, '0.0.0.0');
+}
+
+/** Exact-match allowlist from CORS_ORIGINS; see env.schema.ts. */
+function corsOrigins(
+  raw: string | undefined,
+  nodeEnv: string,
+): string[] | boolean {
+  const list = (raw ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+  if (list.length > 0) {
+    return list;
+  }
+  return nodeEnv !== 'production';
 }
 
 void bootstrap();

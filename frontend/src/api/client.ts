@@ -46,13 +46,16 @@ async function performRefresh(): Promise<string | null> {
     return data.accessToken;
   } catch (err) {
     const error = err as AxiosError<ApiErrorBody>;
+    const status = error.response?.status;
     if (error.response?.data?.code === 'TOKEN_REUSE_DETECTED') {
       await tokenStorage.clearAll();
       onTokenReuse?.();
-    } else {
+    } else if (status === 401 || status === 403) {
       await tokenStorage.clearAll();
       onSessionExpired?.();
     }
+    // Offline, timeouts, 429 and 5xx keep the session: the refresh token is
+    // still valid, so the next request can try again instead of logging out.
     return null;
   }
 }
@@ -81,7 +84,9 @@ apiClient.interceptors.response.use(
       throw error;
     }
 
-    if (status === 401 && !original.url?.includes('/v1/auth/')) {
+    const retried = (original as { _retried?: boolean })._retried;
+    if (status === 401 && !retried && !original.url?.includes('/v1/auth/')) {
+      (original as { _retried?: boolean })._retried = true;
       const newToken = await refreshMutex.refresh();
       if (newToken) {
         original.headers.Authorization = `Bearer ${newToken}`;

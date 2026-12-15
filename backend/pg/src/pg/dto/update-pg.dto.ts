@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import {
   MAX_PG_AMENITIES,
+  MAX_PG_DESCRIPTION_LENGTH,
   MAX_PG_IMAGES,
 } from '../../common/constants';
 import { CreatePgRoomDto } from './create-pg.dto';
@@ -47,6 +48,7 @@ export class UpdatePgDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(MAX_PG_DESCRIPTION_LENGTH)
   pgDescription?: string;
 
   @ApiPropertyOptional({ maxLength: 500 })
