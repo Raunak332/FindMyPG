@@ -123,6 +123,18 @@ point `DATABASE_URL`/`REDIS_URL` at them and restore the same dumps there.
 - Oracle may reclaim Always Free VMs that look idle for 7 days (CPU, network
   and memory all under 20%). A test server will look idle. Upgrading the
   account to Pay As You Go stops this; you are still not charged while you stay
-  within Always Free limits. Set a budget alert to be safe.
-- If creating the ARM VM fails with "Out of capacity", try another
-  availability domain or retry later.
+  within Always Free limits, but FindMyPG stays on the Free Tier account (no
+  Pay As You Go) so nothing can ever be billed. Set a budget alert to be safe.
+- Nothing here auto-scales: one fixed VM, the default boot disk, no instance
+  pools, no load balancer. If a limit is hit, the service slows or stops.
+- If creating the ARM VM fails with "Out of capacity" (common in Mumbai, which
+  has a single availability domain), let the CLI retry for you:
+
+  ```bash
+  brew install oci-cli                 # or Oracle's install.sh
+  oci setup bootstrap                  # browser login, region ap-mumbai-1
+  bash deploy/oci-create-server.sh ~/.ssh/findmypg.key.pub
+  ```
+
+  It asks Oracle once a minute until a free ARM server is available, never
+  creates a second server, and prints the public IP when done.
